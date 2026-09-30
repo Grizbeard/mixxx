@@ -35,6 +35,7 @@
 #include "broadcast/broadcastmanager.h"
 #endif
 #include "control/controlindicatortimer.h"
+#include "control/controlpushbutton.h"
 #include "library/library.h"
 #include "library/library_decl.h"
 #include "library/library_prefs.h"
@@ -115,6 +116,16 @@ MixxxMainWindow::MixxxMainWindow(std::shared_ptr<mixxx::CoreServices> pCoreServi
             &mixxx::CoreServices::libraryScanSummary,
             this,
             &MixxxMainWindow::slotLibraryScanSummaryDlg);
+
+    m_pShutdownRequest = std::make_unique<ControlPushButton>(
+            ConfigKey(QStringLiteral("[App]"), QStringLiteral("shutdown")));
+    // Queued, so the prompt's event loop runs after the button that set the
+    // control has finished handling its press.
+    connect(m_pShutdownRequest.get(),
+            &ControlObject::valueChanged,
+            this,
+            &MixxxMainWindow::slotShutdownRequested,
+            Qt::QueuedConnection);
 
     createMenuBar();
     m_pMenuBar->hide();
@@ -1605,7 +1616,9 @@ bool MixxxMainWindow::confirmExit() {
             break;
         }
     }
-    if (playing) {
+    if (m_shutdownConfirmed) {
+        // slotShutdownRequested() has already asked, and said playback stops
+    } else if (playing) {
         QMessageBox::StandardButton btn = QMessageBox::question(this,
             tr("Confirm Exit"),
             tr("A deck is currently playing. Exit Mixxx?"),
@@ -1637,6 +1650,35 @@ bool MixxxMainWindow::confirmExit() {
     }
 
     return true;
+}
+
+void MixxxMainWindow::slotShutdownRequested(double value) {
+    // A push button sets 1 on press and 0 on release; only the press asks.
+    if (value <= 0 || m_shutdownPromptOpen) {
+        return;
+    }
+    m_shutdownPromptOpen = true;
+    // The prompt is modal, so the button's release may never reach it. Let
+    // go on its behalf, or it stays drawn pressed behind the prompt.
+    m_pShutdownRequest->set(0.0);
+    QMessageBox msg(this);
+    msg.setIcon(QMessageBox::Warning);
+    msg.setWindowTitle(tr("Shut Down"));
+    msg.setText(tr("Shut down now?"));
+    msg.setInformativeText(tr("Anything playing will stop."));
+    QPushButton* pShutdownBtn = msg.addButton(tr("Shut Down"), QMessageBox::AcceptRole);
+    QPushButton* pCancelBtn = msg.addButton(QMessageBox::Cancel);
+    msg.setDefaultButton(pCancelBtn);
+    msg.exec();
+    m_shutdownPromptOpen = false;
+    if (msg.clickedButton() != pShutdownBtn) {
+        return;
+    }
+    m_shutdownConfirmed = true;
+    if (!close()) {
+        // confirmExit() can still refuse, e.g. over open preferences
+        m_shutdownConfirmed = false;
+    }
 }
 
 void MixxxMainWindow::initializationProgressUpdate(int progress, const QString& serviceName) {

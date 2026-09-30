@@ -10,6 +10,7 @@
 #include "util/parented_ptr.h"
 
 class ControlObject;
+class ControlPushButton;
 class DlgDeveloperTools;
 class DlgPreferences;
 class DlgKeywheel;
@@ -91,6 +92,8 @@ class MixxxMainWindow : public QMainWindow {
 
   private slots:
     void slotTooltipModeChanged(mixxx::preferences::Tooltips tt);
+    /// ask whether to shut down, and close the window if the answer is yes
+    void slotShutdownRequested(double value);
 
   signals:
     void skinLoaded();
@@ -162,4 +165,12 @@ class MixxxMainWindow : public QMainWindow {
     mixxx::preferences::ScreenSaver m_inhibitScreensaver;
 
     QSet<ControlObject*> m_skinCreatedControls;
+
+    /// [App],shutdown: lets a skin or controller quit Mixxx, for setups with
+    /// no menu bar or keyboard
+    std::unique_ptr<ControlPushButton> m_pShutdownRequest;
+    bool m_shutdownPromptOpen = false;
+    /// set once the shutdown prompt was answered yes, so confirmExit() doesn't
+    /// ask about playing decks a second time
+    bool m_shutdownConfirmed = false;
 };
