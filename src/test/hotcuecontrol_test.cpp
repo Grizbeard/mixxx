@@ -1528,3 +1528,56 @@ TEST_F(HotcueControlTest, SavedLoopUseLoopInOutWhileActive) {
     EXPECT_FRAMEPOS_EQ_CONTROL(mixxx::audio::kStartFramePos, m_pHotcue1Position);
     EXPECT_FRAMEPOS_EQ_CONTROL(loopEndPosition, m_pHotcue1EndPosition);
 }
+
+TEST_F(HotcueControlTest, ActivateWhilePlayingJumpsAndKeepsPlaying) {
+    TrackPointer pTrack = loadTestTrackWithBpm(120.0);
+    const auto cuePosition = mixxx::audio::FramePos(8 * getBeatLengthFrames(pTrack));
+    setCurrentFramePosition(cuePosition);
+    ProcessBuffer();
+    m_pHotcue1SetCue->set(1);
+    m_pHotcue1SetCue->set(0);
+
+    setCurrentFramePosition(mixxx::audio::kStartFramePos);
+    m_pPlay->set(1);
+    ProcessBuffer();
+
+    m_pHotcue1Activate->set(1);
+    ProcessBuffer();
+    EXPECT_TRUE(m_pPlay->toBool());
+    m_pHotcue1Activate->set(0);
+    ProcessBuffer();
+    // Without the gate, the release changes nothing.
+    EXPECT_TRUE(m_pPlay->toBool());
+    EXPECT_GT(currentFramePosition(), cuePosition);
+}
+
+TEST_F(HotcueControlTest, GatedActivateWhilePlayingStopsOnTheCueOnRelease) {
+    ControlProxy gate(m_sGroup1, "hotcue_gate");
+    gate.set(1);
+
+    TrackPointer pTrack = loadTestTrackWithBpm(120.0);
+    const auto cuePosition = mixxx::audio::FramePos(8 * getBeatLengthFrames(pTrack));
+    setCurrentFramePosition(cuePosition);
+    ProcessBuffer();
+    m_pHotcue1SetCue->set(1);
+    m_pHotcue1SetCue->set(0);
+
+    setCurrentFramePosition(mixxx::audio::kStartFramePos);
+    m_pPlay->set(1);
+    ProcessBuffer();
+
+    // Held: plays on from the cue.
+    m_pHotcue1Activate->set(1);
+    ProcessBuffer();
+    ProcessBuffer();
+    EXPECT_TRUE(m_pPlay->toBool());
+    EXPECT_GT(currentFramePosition(), cuePosition);
+    EXPECT_DOUBLE_EQ(static_cast<double>(HotcueControl::Status::Active), m_pHotcue1Status->get());
+
+    // Released: stopped, back on the cue.
+    m_pHotcue1Activate->set(0);
+    ProcessBuffer();
+    EXPECT_FALSE(m_pPlay->toBool());
+    EXPECT_FRAMEPOS_EQ(cuePosition, currentFramePosition());
+    EXPECT_DOUBLE_EQ(static_cast<double>(HotcueControl::Status::Set), m_pHotcue1Status->get());
+}
