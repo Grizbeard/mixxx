@@ -75,9 +75,18 @@ float allshader::DigitsRenderNode::height() const {
 void allshader::DigitsRenderNode::updateTexture(rendergraph::Context* pContext,
         float fontPointSize,
         float maxHeight,
-        float devicePixelRatio) {
-    if (fontPointSize == m_fontPointSize && maxHeight == m_maxHeight) {
+        float devicePixelRatio,
+        const QColor& color,
+        const QStringList& fontFamilies) {
+    if (fontPointSize == m_fontPointSize && maxHeight == m_maxHeight &&
+            color == m_color && fontFamilies == m_fontFamilies) {
         return;
+    }
+    if (color != m_color || fontFamilies != m_fontFamilies) {
+        m_color = color;
+        m_fontFamilies = fontFamilies;
+        // Redraw at the requested size, and fit it to maxHeight again.
+        m_adjustedFontPointSize = 0.f;
     }
     if (maxHeight != m_maxHeight) {
         m_maxHeight = maxHeight;
@@ -96,7 +105,11 @@ void allshader::DigitsRenderNode::updateTexture(rendergraph::Context* pContext,
 
     QFont font;
     QFontMetricsF metrics{font};
-    font.setFamily("Open Sans");
+    if (fontFamilies.isEmpty()) {
+        font.setFamily("Open Sans");
+    } else {
+        font.setFamilies(fontFamilies);
+    }
     float maxTextHeight;
     bool retry = false;
     do {
@@ -201,8 +214,8 @@ void allshader::DigitsRenderNode::updateTexture(rendergraph::Context* pContext,
         painter.setRenderHint(QPainter::Antialiasing);
 
         painter.setFont(font);
-        painter.setPen(Qt::white);
-        painter.setBrush(Qt::white);
+        painter.setPen(color);
+        painter.setBrush(color);
 
         QPainterPath path;
         for (int i = 0; i < NUM_CHARS; i++) {
@@ -249,6 +262,37 @@ void allshader::DigitsRenderNode::update(
     DEBUG_ASSERT(reserved == vertexUpdater.index());
     markDirtyGeometry();
     markDirtyMaterial();
+}
+
+void allshader::DigitsRenderNode::update(const std::vector<Text>& texts) {
+    const int numVerticesPerRectangle = 6;
+    int reserved = 0;
+    for (const auto& text : texts) {
+        reserved += static_cast<int>(text.digits.length()) * numVerticesPerRectangle;
+    }
+    geometry().allocate(reserved);
+    TexturedVertexUpdater vertexUpdater{geometry().vertexDataAs<Geometry::TexturedPoint2D>()};
+    for (const auto& text : texts) {
+        addVertices(vertexUpdater, text.x, text.y, text.digits);
+    }
+
+    DEBUG_ASSERT(reserved == vertexUpdater.index());
+    markDirtyGeometry();
+    markDirtyMaterial();
+}
+
+float allshader::DigitsRenderNode::width(const QString& digits) const {
+    // As addVertices() lays them out: each character's outline overlaps the
+    // one before it.
+    const float space = static_cast<float>(m_penWidth) / 2;
+    float w = 0.f;
+    for (QChar c : digits) {
+        if (w != 0.f) {
+            w -= space;
+        }
+        w += m_width[charToIndex(c)];
+    }
+    return w;
 }
 
 void allshader::DigitsRenderNode::clear() {

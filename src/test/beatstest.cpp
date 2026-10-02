@@ -635,4 +635,92 @@ TEST(BeatsTest, IteratorFromFloorUndershoot) {
     EXPECT_LT(std::prev(it)->value(), position.value());
 }
 
+// Both have the same beats, to within a frame, from `from` to `to`.
+void expectSameBeats(const Beats& expected,
+        const Beats& actual,
+        audio::FramePos from,
+        audio::FramePos to) {
+    auto it = expected.iteratorFrom(from);
+    auto actualIt = actual.iteratorFrom(from - 1);
+    int count = 0;
+    for (; *it <= to; ++it, ++actualIt, ++count) {
+        EXPECT_NEAR(it->value(), actualIt->value(), 1.0) << "beat " << count;
+    }
+    EXPECT_GT(count, 0);
+}
+
+TEST(BeatsTest, ConstTempoMoveFirstMarker) {
+    const auto from = kStartPosition - 10 * kSampleRate.value();
+    for (int beats : {-5, -1, 1, 3}) {
+        const auto moved = kConstTempoBeats.tryMoveFirstMarker(beats);
+        ASSERT_TRUE(moved) << beats;
+        EXPECT_NEAR((kConstTempoBeats.cfirstmarker() + beats)->value(),
+                (*moved)->cfirstmarker()->value(),
+                0.5)
+                << beats;
+        expectSameBeats(kConstTempoBeats, **moved, from, kEndPosition);
+    }
+}
+
+TEST(BeatsTest, ConstTempoMoveFirstMarkerAndBack) {
+    const auto moved = kConstTempoBeats.tryMoveFirstMarker(1);
+    ASSERT_TRUE(moved);
+    const auto back = (*moved)->tryMoveFirstMarker(-1);
+    ASSERT_TRUE(back);
+    EXPECT_EQ(kConstTempoBeats, **back);
+}
+
+TEST(BeatsTest, NonConstTempoMoveFirstMarker) {
+    const auto from = kStartPosition - 10 * kSampleRate.value();
+    // The first section has 8 beats: moving into the second keeps its 7th.
+    for (int beats : {-3, -1, 1, 5, 7}) {
+        const auto moved = kNonConstTempoBeats.tryMoveFirstMarker(beats);
+        ASSERT_TRUE(moved) << beats;
+        EXPECT_NEAR((kNonConstTempoBeats.cfirstmarker() + beats)->value(),
+                (*moved)->cfirstmarker()->value(),
+                0.5)
+                << beats;
+        expectSameBeats(kNonConstTempoBeats, **moved, from, kEndPosition);
+    }
+}
+
+TEST(BeatsTest, NonConstTempoMoveFirstMarkerPastATempoChange) {
+    // The 8th beat moved past would have to continue the 60 BPM section
+    // backwards, which puts the 120 BPM beats before it elsewhere.
+    EXPECT_FALSE(kNonConstTempoBeats.tryMoveFirstMarker(8));
+}
+
+TEST(BeatsTest, NonConstTempoMoveFirstMarkerAndBack) {
+    const auto from = kStartPosition - 10 * kSampleRate.value();
+    for (int beats : {-2, 3}) {
+        const auto moved = kNonConstTempoBeats.tryMoveFirstMarker(beats);
+        ASSERT_TRUE(moved) << beats;
+        const auto back = (*moved)->tryMoveFirstMarker(-beats);
+        ASSERT_TRUE(back) << beats;
+        EXPECT_NEAR(kNonConstTempoBeats.cfirstmarker()->value(),
+                (*back)->cfirstmarker()->value(),
+                0.5)
+                << beats;
+        expectSameBeats(kNonConstTempoBeats, **back, from, kEndPosition);
+    }
+}
+
+TEST(BeatsTest, MovedFirstMarkerSurvivesSerialization) {
+    for (const Beats* pBeats : {&kConstTempoBeats, &kNonConstTempoBeats}) {
+        for (int beats : {-1, 2}) {
+            const auto moved = pBeats->tryMoveFirstMarker(beats);
+            ASSERT_TRUE(moved);
+            const auto restored = Beats::fromByteArray(kSampleRate,
+                    (*moved)->getVersion(),
+                    QString(),
+                    (*moved)->toByteArray());
+            ASSERT_NE(nullptr, restored);
+            EXPECT_NEAR((*moved)->cfirstmarker()->value(),
+                    restored->cfirstmarker()->value(),
+                    0.5)
+                    << beats;
+        }
+    }
+}
+
 } // namespace

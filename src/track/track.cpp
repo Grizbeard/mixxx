@@ -437,6 +437,16 @@ bool Track::trySetBeats(mixxx::BeatsPointer pBeats) {
     return trySetBeatsMarkDirtyAndUnlock(&locked, pBeats, false);
 }
 
+bool Track::setBeatsKeepingBeatPositions(mixxx::BeatsPointer pBeats) {
+    auto locked = lockMutex(&m_qMutex);
+    // The BPM lock guards where the beats are, and these leave them in place.
+    if (!setBeatsWhileLocked(pBeats)) {
+        return false;
+    }
+    afterBeatsAndBpmUpdated(&locked);
+    return true;
+}
+
 bool Track::setBeatsWhileLocked(mixxx::BeatsPointer pBeats) {
     if (m_pBeats == pBeats) {
         return false;

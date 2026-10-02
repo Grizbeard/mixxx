@@ -104,6 +104,8 @@ class BpmControl : public EngineControl {
     void slotTranslateBeatsLater(double);
     void slotTranslateBeatsHalf(double);
     void slotTranslateBeatsMove(double);
+    void slotDownbeatEarlier(double);
+    void slotDownbeatLater(double);
 
     void slotBpmTap(double value);
     void slotBpmTapFilter(double averageLength, int numSamples);
@@ -126,6 +128,7 @@ class BpmControl : public EngineControl {
     }
     double calcSyncAdjustment(bool userTweakingSync);
     void adjustBeatsBpm(double deltaBpm);
+    void moveDownbeat(int beats);
     void slotScaleBpm(mixxx::Beats::BpmScale bpmScale);
 
     friend class SyncControl;
@@ -152,6 +155,8 @@ class BpmControl : public EngineControl {
     std::unique_ptr<ControlPushButton> m_pTranslateBeatsLater;
     std::unique_ptr<ControlPushButton> m_pTranslateBeatsHalf;
     std::unique_ptr<ControlEncoder> m_pTranslateBeatsMove;
+    std::unique_ptr<ControlPushButton> m_pDownbeatEarlier;
+    std::unique_ptr<ControlPushButton> m_pDownbeatLater;
     std::unique_ptr<ControlPushButton> m_pBeatsUndo;
     std::unique_ptr<ControlObject> m_pBeatsUndoPossible;
 

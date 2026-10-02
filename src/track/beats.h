@@ -406,6 +406,15 @@ class Beats : private std::enable_shared_from_this<Beats> {
     /// failure.
     std::optional<BeatsPointer> tryTranslateBeats(double xBeats) const;
 
+    /// Move the first beat marker by `beats` whole beats (negative: earlier)
+    /// without moving any beat. The waveform counts bars from the first
+    /// marker, so this moves where bar 1 starts.
+    //
+    /// Returns `nullopt` if that cannot be done without moving beats: moving
+    /// past a variable tempo grid's one-beat first section whose tempo differs
+    /// from the next one's.
+    std::optional<BeatsPointer> tryMoveFirstMarker(int beats) const;
+
     /// Scale the position of every beat in the song by `scale`.
     //
     /// Returns a pointer to the modified beats object, or `nullopt` on

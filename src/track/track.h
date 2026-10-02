@@ -383,6 +383,10 @@ class Track : public QObject {
     // Set the track's Beats if not locked
     bool trySetBeats(mixxx::BeatsPointer pBeats);
 
+    // Set the track's Beats even if locked: only for Beats that put every
+    // beat where it was, e.g. from Beats::tryMoveFirstMarker()
+    bool setBeatsKeepingBeatPositions(mixxx::BeatsPointer pBeats);
+
     void undoBeatsChange();
     bool canUndoBeatsChange() const {
         return !m_pBeatsUndoStack.isEmpty();

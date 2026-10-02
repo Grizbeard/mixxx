@@ -1,5 +1,9 @@
 #pragma once
 
+#include <QColor>
+#include <QStringList>
+#include <vector>
+
 #include "rendergraph/context.h"
 #include "rendergraph/geometrynode.h"
 #include "util/class.h"
@@ -17,10 +21,13 @@ class allshader::DigitsRenderNode : public rendergraph::GeometryNode {
     DigitsRenderNode();
     ~DigitsRenderNode();
 
+    // An empty fontFamilies is Open Sans.
     void updateTexture(rendergraph::Context* pContext,
             float fontPointSize,
             float maxHeight,
-            float devicePixelRatio);
+            float devicePixelRatio,
+            const QColor& color = Qt::white,
+            const QStringList& fontFamilies = {});
 
     void update(
             float x,
@@ -29,9 +36,18 @@ class allshader::DigitsRenderNode : public rendergraph::GeometryNode {
             const QString& s1,
             const QString& s2);
 
+    // Strings of digits, each with its top left corner at (x, y).
+    struct Text {
+        float x;
+        float y;
+        QString digits;
+    };
+    void update(const std::vector<Text>& texts);
+
     void clear();
 
     float height() const;
+    float width(const QString& digits) const;
 
   private:
     float addVertices(rendergraph::TexturedVertexUpdater& vertexUpdater,
@@ -46,5 +62,7 @@ class allshader::DigitsRenderNode : public rendergraph::GeometryNode {
     float m_height{};
     float m_maxHeight{};
     float m_adjustedFontPointSize{};
+    QColor m_color;
+    QStringList m_fontFamilies;
     DISALLOW_COPY_AND_ASSIGN(DigitsRenderNode);
 };

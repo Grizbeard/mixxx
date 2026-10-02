@@ -117,6 +117,24 @@ BpmControl::BpmControl(const QString& group,
             this,
             &BpmControl::slotTranslateBeatsHalf,
             Qt::DirectConnection);
+    // Where the bars start, i.e. which beats the waveform draws as downbeats:
+    // one beat earlier or later, without moving the grid.
+    m_pDownbeatEarlier = std::make_unique<ControlPushButton>(
+            ConfigKey(group, "beats_downbeat_earlier"), false);
+    m_pDownbeatEarlier->setKbdRepeatable(true);
+    connect(m_pDownbeatEarlier.get(),
+            &ControlObject::valueChanged,
+            this,
+            &BpmControl::slotDownbeatEarlier,
+            Qt::DirectConnection);
+    m_pDownbeatLater = std::make_unique<ControlPushButton>(
+            ConfigKey(group, "beats_downbeat_later"), false);
+    m_pDownbeatLater->setKbdRepeatable(true);
+    connect(m_pDownbeatLater.get(),
+            &ControlObject::valueChanged,
+            this,
+            &BpmControl::slotDownbeatLater,
+            Qt::DirectConnection);
     m_pTranslateBeatsMove = std::make_unique<ControlEncoder>(
             ConfigKey(group, "beats_translate_move"), false);
     connect(m_pTranslateBeatsMove.get(),
@@ -342,6 +360,39 @@ void BpmControl::slotTranslateBeatsLater(double v) {
         return;
     }
     slotTranslateBeatsMove(1);
+}
+
+void BpmControl::slotDownbeatEarlier(double v) {
+    if (v <= 0) {
+        return;
+    }
+    moveDownbeat(-1);
+}
+
+void BpmControl::slotDownbeatLater(double v) {
+    if (v <= 0) {
+        return;
+    }
+    moveDownbeat(1);
+}
+
+void BpmControl::moveDownbeat(int beats) {
+    const TrackPointer pTrack = getEngineBuffer()->getLoadedTrack();
+    if (!pTrack) {
+        return;
+    }
+    const mixxx::BeatsPointer pBeats = pTrack->getBeats();
+    if (!pBeats) {
+        return;
+    }
+    const auto movedBeats = pBeats->tryMoveFirstMarker(beats);
+    if (!movedBeats) {
+        qWarning() << "Cannot move the downbeat of" << getGroup()
+                   << "without moving its beats";
+        return;
+    }
+    // Every beat stays where it was, so this is allowed with the BPM locked.
+    pTrack->setBeatsKeepingBeatPositions(*movedBeats);
 }
 
 // slotTranslateBeatsHalf works only with constant BPM tracks
