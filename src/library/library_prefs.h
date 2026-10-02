@@ -58,6 +58,12 @@ extern const ConfigKey kResetMissingTagMetadataOnImportConfigKey;
 
 extern const ConfigKey kSyncSeratoMetadataConfigKey;
 
+/// Serato and Rekordbox data replaces Mixxx's own whenever it changes: a
+/// file modified since its tags were last read is read again, Serato grid
+/// and cues included, and Rekordbox grids and hot cues are applied on every
+/// load, also over a BPM lock. Nothing is written to the files.
+extern const ConfigKey kHonorExternalMetadataConfigKey;
+
 extern const ConfigKey kUseRelativePathOnExportConfigKey;
 
 extern const ConfigKey kCoverArtFetcherQualityConfigKey;

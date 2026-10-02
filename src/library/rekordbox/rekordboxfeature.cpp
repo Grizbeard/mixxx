@@ -16,6 +16,7 @@
 #include "engine/engine.h"
 #include "library/dao/trackschema.h"
 #include "library/library.h"
+#include "library/library_prefs.h"
 #include "library/queryutil.h"
 #include "library/rekordbox/rekordboxconstants.h"
 #include "library/removabledevicewatcher.h"
@@ -853,7 +854,11 @@ void setHotCue(TrackPointer track,
         mixxx::audio::FramePos endPosition,
         int id,
         const QString& label,
-        mixxx::RgbColor::optional_t color) {
+        mixxx::RgbColor::optional_t color,
+        QSet<int>* pHotCuesSet) {
+    if (pHotCuesSet) {
+        pHotCuesSet->insert(id);
+    }
     CuePointer pCue;
     const QList<CuePointer> cuePoints = track->getCuePoints();
     for (const CuePointer& trackCue : cuePoints) {
@@ -883,14 +888,19 @@ void setHotCue(TrackPointer track,
     }
 }
 
-void readAnalyze(TrackPointer track,
+/// Returns whether a list of cues was read. pHotCuesSet collects the
+/// hot cues it set, and overrideBpmLock sets the grid on a locked track too.
+bool readAnalyze(TrackPointer track,
         mixxx::audio::SampleRate sampleRate,
         int timingOffset,
         bool ignoreCues,
-        const QString& anlzPath) {
+        const QString& anlzPath,
+        bool overrideBpmLock = false,
+        QSet<int>* pHotCuesSet = nullptr) {
     if (!QFile(anlzPath).exists()) {
-        return;
+        return false;
     }
+    bool cuesRead = false;
 
     qDebug() << "Rekordbox ANLZ path:" << anlzPath << " for: " << track->getTitle();
 
@@ -930,7 +940,13 @@ void readAnalyze(TrackPointer track,
                     sampleRate,
                     beats,
                     mixxx::rekordboxconstants::beatsSubversion);
-            track->trySetBeats(pBeats);
+            if (overrideBpmLock && track->isBpmLocked()) {
+                track->setBpmLocked(false);
+                track->trySetBeats(pBeats);
+                track->setBpmLocked(true);
+            } else {
+                track->trySetBeats(pBeats);
+            }
         } break;
         case rekordbox_anlz_t::SECTION_TAGS_CUES: {
             if (ignoreCues) {
@@ -940,6 +956,7 @@ void readAnalyze(TrackPointer track,
             auto* cuesTag =
                     static_cast<rekordbox_anlz_t::cue_tag_t*>(
                             section->body());
+            cuesRead = true;
 
             for (const auto& cueEntry : *cuesTag->cues()) {
                 int time = static_cast<int>(cueEntry->time()) - timingOffset;
@@ -987,7 +1004,8 @@ void readAnalyze(TrackPointer track,
                             mixxx::audio::kInvalidFramePos,
                             hotCueIndex,
                             QString(),
-                            mixxx::RgbColor::nullopt());
+                            mixxx::RgbColor::nullopt(),
+                            pHotCuesSet);
                 } break;
                 }
             }
@@ -1000,6 +1018,7 @@ void readAnalyze(TrackPointer track,
             auto* cuesExtendedTag =
                     static_cast<rekordbox_anlz_t::cue_extended_tag_t*>(
                             section->body());
+            cuesRead = true;
 
             for (const auto& cueExtendedEntry : *cuesExtendedTag->cues()) {
                 int time = static_cast<int>(cueExtendedEntry->time()) - timingOffset;
@@ -1058,7 +1077,8 @@ void readAnalyze(TrackPointer track,
                                     static_cast<int>(
                                             cueExtendedEntry->color_green()),
                                     static_cast<int>(cueExtendedEntry
-                                                    ->color_blue()))));
+                                                    ->color_blue()))),
+                            pHotCuesSet);
                 } break;
                 }
             }
@@ -1099,23 +1119,27 @@ void readAnalyze(TrackPointer track,
                         memoryCueOrLoop.endPosition,
                         lastHotCueIndex,
                         memoryCueOrLoop.comment,
-                        memoryCueOrLoop.color);
+                        memoryCueOrLoop.color,
+                        pHotCuesSet);
             }
         }
     }
+    return cuesRead;
 }
 
 } // anonymous namespace
 
 RekordboxPlaylistModel::RekordboxPlaylistModel(QObject* parent,
         TrackCollectionManager* trackCollectionManager,
-        QSharedPointer<BaseTrackCache> trackSource)
+        QSharedPointer<BaseTrackCache> trackSource,
+        UserSettingsPointer pConfig)
         : BaseExternalPlaylistModel(parent,
                   trackCollectionManager,
                   "mixxx.db.model.rekordbox.playlistmodel",
                   kRekordboxPlaylistsTable,
                   kRekordboxPlaylistTracksTable,
-                  trackSource) {
+                  trackSource),
+          m_pConfig(std::move(pConfig)) {
 }
 
 void RekordboxPlaylistModel::initSortColumnMapping() {
@@ -1282,12 +1306,49 @@ TrackPointer RekordboxPlaylistModel::getTrack(const QModelIndex& index) const {
                     .toString();
     QString anlzPathExt = anlzPath.left(anlzPath.length() - 3) + "EXT";
 
+    // With HonorExternalMetadata, Rekordbox's grid and hot cues replace
+    // Mixxx's: also on a BPM-locked track, and hot cues Rekordbox no longer
+    // has are removed.
+    const bool honorExternalMetadata = m_pConfig &&
+            m_pConfig->getValue(
+                    mixxx::library::prefs::kHonorExternalMetadataConfigKey,
+                    false);
+    QSet<int> hotCuesSet;
+    QSet<int>* pHotCuesSet = honorExternalMetadata ? &hotCuesSet : nullptr;
+    bool cuesRead;
     if (QFile(anlzPathExt).exists()) {
         // Beatgrids appear to be only correct in legacy ANLZ file
-        readAnalyze(track, sampleRate, timingOffset, true, anlzPath);
-        readAnalyze(track, sampleRate, timingOffset, false, anlzPathExt);
+        readAnalyze(track,
+                sampleRate,
+                timingOffset,
+                true,
+                anlzPath,
+                honorExternalMetadata,
+                pHotCuesSet);
+        cuesRead = readAnalyze(track,
+                sampleRate,
+                timingOffset,
+                false,
+                anlzPathExt,
+                honorExternalMetadata,
+                pHotCuesSet);
     } else {
-        readAnalyze(track, sampleRate, timingOffset, false, anlzPath);
+        cuesRead = readAnalyze(track,
+                sampleRate,
+                timingOffset,
+                false,
+                anlzPath,
+                honorExternalMetadata,
+                pHotCuesSet);
+    }
+    if (honorExternalMetadata && cuesRead) {
+        const QList<CuePointer> cuePoints = track->getCuePoints();
+        for (const CuePointer& pCue : cuePoints) {
+            const int hotCue = pCue->getHotCue();
+            if (hotCue != Cue::kNoHotCue && !hotCuesSet.contains(hotCue)) {
+                track->removeCue(pCue);
+            }
+        }
     }
 
     // Assume that the key of the file the has been analyzed in Recordbox is correct
@@ -1363,7 +1424,7 @@ RekordboxFeature::RekordboxFeature(
             std::move(searchColumns),
             false);
     m_pRekordboxPlaylistModel = make_parented<RekordboxPlaylistModel>(
-            this, pLibrary->trackCollectionManager(), m_trackSource);
+            this, pLibrary->trackCollectionManager(), m_trackSource, m_pConfig);
 
     m_title = tr("Rekordbox");
 
@@ -1449,7 +1510,7 @@ RekordboxFeature::createPlaylistModelForPlaylist(const QVariant& data) {
         return {};
     }
     auto pModel = std::make_unique<RekordboxPlaylistModel>(
-            this, m_pLibrary->trackCollectionManager(), m_trackSource);
+            this, m_pLibrary->trackCollectionManager(), m_trackSource, m_pConfig);
     pModel->setPlaylist(playlists.at(0).toString());
     return pModel;
 }

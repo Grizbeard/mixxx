@@ -17,6 +17,9 @@ typedef QList<TrackPointer> TrackPointerList;
 struct SyncTrackMetadataParams {
     bool resetMissingTagMetadataOnImport = false;
     bool syncSeratoMetadata = false;
+    /// Re-imported Serato data replaces Mixxx's: the grid even if the BPM
+    /// is locked, and the cues of the types it has.
+    bool honorExternalMetadata = false;
 
     static SyncTrackMetadataParams readFromUserSettings(
             const UserSettings& userSettings);

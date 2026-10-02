@@ -371,8 +371,12 @@ class Track : public QObject {
     ///
     /// If the list is empty it tries to complete any pending
     /// import and returns the corresponding status.
+    ///
+    /// Existing cues of a type the importer has stop the import, unless
+    /// replaceExistingCues is set: then they are replaced.
     ImportStatus importCueInfos(
-            std::unique_ptr<mixxx::CueInfoImporter> pCueInfoImporter);
+            std::unique_ptr<mixxx::CueInfoImporter> pCueInfoImporter,
+            bool replaceExistingCues = false);
     ImportStatus getCueImportStatus() const;
 
     bool isDirty() const;
@@ -397,9 +401,11 @@ class Track : public QObject {
     ///
     /// If the list is empty it tries to complete any pending
     /// import and returns the corresponding status.
+    /// overrideBpmLock imports the beats even if the BPM is locked.
     ImportStatus tryImportBeats(
             mixxx::BeatsImporterPointer pBeatsImporter,
-            bool lockBpmAfterSet);
+            bool lockBpmAfterSet,
+            bool overrideBpmLock = false);
     ImportStatus getBeatsImportStatus() const;
 
     void resetKeys();
@@ -422,9 +428,13 @@ class Track : public QObject {
     ///
     /// The timestamp tracks when metadata has last been synchronized
     /// with file tags, either by importing or exporting the metadata.
+    ///
+    /// With externalMetadataWins, the Serato grid and cues in the imported
+    /// metadata replace the track's, also over a BPM lock and existing cues.
     void replaceMetadataFromSource(
             mixxx::TrackMetadata importedMetadata,
-            const QDateTime& sourceSynchronizedAt);
+            const QDateTime& sourceSynchronizedAt,
+            bool externalMetadataWins = false);
 
     mixxx::TrackMetadata getMetadata(
             mixxx::TrackRecord::SourceSyncStatus*
@@ -637,6 +647,8 @@ class Track : public QObject {
 
     mixxx::BeatsImporterPointer m_pBeatsImporterPending;
     std::unique_ptr<mixxx::CueInfoImporter> m_pCueInfoImporterPending;
+    // The pending cues replace existing ones of the same types.
+    bool m_replaceCuesOnPendingImport{false};
 
     friend class TrackDAO;
     void setHeaderParsedFromTrackDAO(bool headerParsed) {

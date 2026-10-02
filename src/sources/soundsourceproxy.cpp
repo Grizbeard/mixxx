@@ -625,11 +625,11 @@ inline bool shouldImportSeratoTagsFromSource(
     // Only reimport track metadata from Serato markers if export of
     // Serato markers is enabled. This should ensure that track color,
     // cue points, and loops do not get lost after they have been
-    // modified in Mixxx.
+    // modified in Mixxx. Unless Serato's data is to win anyway.
     // A reimport of metadata happens if
     // sourceSyncStatus == mixxx::TrackRecord::SourceSyncStatus::Outdated
     return sourceSyncStatus != mixxx::TrackRecord::SourceSyncStatus::Outdated ||
-            syncParams.syncSeratoMetadata;
+            syncParams.syncSeratoMetadata || syncParams.honorExternalMetadata;
 }
 
 } // namespace
@@ -843,7 +843,8 @@ SoundSourceProxy::UpdateTrackFromSourceResult SoundSourceProxy::updateTrackFromS
 
     m_pTrack->replaceMetadataFromSource(
             std::move(trackMetadata),
-            sourceSynchronizedAt);
+            sourceSynchronizedAt,
+            syncParams.honorExternalMetadata);
 
     const bool pendingBeatsImport =
             m_pTrack->getBeatsImportStatus() == Track::ImportStatus::Pending;

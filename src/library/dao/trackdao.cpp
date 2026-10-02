@@ -1590,6 +1590,15 @@ TrackPointer TrackDAO::getTrackById(TrackId trackId) const {
         updateTrackFromSourceMode =
                 SoundSourceProxy::UpdateTrackFromSourceMode::Newer;
     }
+    if (m_pConfig &&
+            m_pConfig->getValue(
+                    mixxx::library::prefs::kHonorExternalMetadataConfigKey,
+                    false)) {
+        // Re-import what Serato (or anything else) wrote into a modified
+        // file, without exporting Mixxx's own metadata into the files.
+        updateTrackFromSourceMode =
+                SoundSourceProxy::UpdateTrackFromSourceMode::Newer;
+    }
     DEBUG_ASSERT(!pTrack->isDirty());
     const auto sourceSynchronizedAtBefore = pTrack->getSourceSynchronizedAt();
     const auto result =

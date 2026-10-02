@@ -105,6 +105,11 @@ const ConfigKey mixxx::library::prefs::kSyncSeratoMetadataConfigKey =
                 mixxx::library::prefs::kConfigGroup,
                 QStringLiteral("SeratoMetadataExport")};
 
+const ConfigKey mixxx::library::prefs::kHonorExternalMetadataConfigKey =
+        ConfigKey{
+                mixxx::library::prefs::kConfigGroup,
+                QStringLiteral("HonorExternalMetadata")};
+
 const ConfigKey mixxx::library::prefs::kUseRelativePathOnExportConfigKey =
         ConfigKey{
                 mixxx::library::prefs::kConfigGroup,

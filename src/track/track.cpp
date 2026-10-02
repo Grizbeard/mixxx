@@ -84,6 +84,8 @@ SyncTrackMetadataParams SyncTrackMetadataParams::readFromUserSettings(
                             mixxx::library::prefs::kResetMissingTagMetadataOnImportConfigKey),
             .syncSeratoMetadata = userSettings.getValue<bool>(
                     mixxx::library::prefs::kSyncSeratoMetadataConfigKey),
+            .honorExternalMetadata = userSettings.getValue<bool>(
+                    mixxx::library::prefs::kHonorExternalMetadataConfigKey),
     };
 }
 
@@ -157,7 +159,8 @@ void Track::relocate(
 
 void Track::replaceMetadataFromSource(
         mixxx::TrackMetadata importedMetadata,
-        const QDateTime& sourceSynchronizedAt) {
+        const QDateTime& sourceSynchronizedAt,
+        bool externalMetadataWins) {
     // Information stored in Serato tags is imported separately after
     // importing the metadata (see below). The Serato tags BLOB itself
     // is updated together with the metadata.
@@ -257,11 +260,13 @@ void Track::replaceMetadataFromSource(
     // as a post-processing step.
     if (pSeratoBeatsImporter) {
         kLogger.debug() << "Importing Serato beats";
-        tryImportBeats(std::move(pSeratoBeatsImporter), seratoBpmLocked);
+        tryImportBeats(std::move(pSeratoBeatsImporter),
+                seratoBpmLocked,
+                externalMetadataWins);
     }
     if (pSeratoCuesImporter) {
         kLogger.debug() << "Importing Serato cues";
-        importCueInfos(std::move(pSeratoCuesImporter));
+        importCueInfos(std::move(pSeratoCuesImporter), externalMetadataWins);
     }
 }
 
@@ -1239,7 +1244,8 @@ void Track::setCuePoints(const QList<CuePointer>& cuePoints) {
 
 Track::ImportStatus Track::tryImportBeats(
         mixxx::BeatsImporterPointer pBeatsImporter,
-        bool lockBpmAfterSet) {
+        bool lockBpmAfterSet,
+        bool overrideBpmLock) {
     auto locked = lockMutex(&m_qMutex);
     VERIFY_OR_DEBUG_ASSERT(pBeatsImporter) {
         return ImportStatus::Complete;
@@ -1249,7 +1255,12 @@ Track::ImportStatus Track::tryImportBeats(
     if (m_pBeatsImporterPending->isEmpty()) {
         m_pBeatsImporterPending.reset();
         return ImportStatus::Complete;
-    } else if (m_record.hasStreamInfoFromSource()) {
+    }
+    if (overrideBpmLock) {
+        // Import as if unlocked; lockBpmAfterSet locks it again.
+        compareAndSet(m_record.ptrBpmLocked(), false);
+    }
+    if (m_record.hasStreamInfoFromSource()) {
         // Replace existing beats with imported beats immediately
         tryImportPendingBeatsMarkDirtyAndUnlock(&locked, lockBpmAfterSet);
         return ImportStatus::Complete;
@@ -1327,7 +1338,8 @@ bool Track::tryImportPendingBeatsMarkDirtyAndUnlock(
 }
 
 Track::ImportStatus Track::importCueInfos(
-        std::unique_ptr<mixxx::CueInfoImporter> pCueInfoImporter) {
+        std::unique_ptr<mixxx::CueInfoImporter> pCueInfoImporter,
+        bool replaceExistingCues) {
     auto locked = lockMutex(&m_qMutex);
     VERIFY_OR_DEBUG_ASSERT(pCueInfoImporter && !pCueInfoImporter->isEmpty()) {
         // Just return the current import status without clearing any
@@ -1336,6 +1348,7 @@ Track::ImportStatus Track::importCueInfos(
     }
     DEBUG_ASSERT(!m_pCueInfoImporterPending);
     m_pCueInfoImporterPending = std::move(pCueInfoImporter);
+    m_replaceCuesOnPendingImport = replaceExistingCues;
     if (m_record.hasStreamInfoFromSource()) {
         // Replace existing cue points with imported cue
         // points immediately
@@ -1426,9 +1439,13 @@ bool Track::importPendingCueInfosWhileLocked() {
     // user data that cannot be expressed in Serato. https://github.com/mixxxdj/mixxx/issues/11530
     // For now the save route is to skip the imports if Mixxx cues already exist.
     // TODO() Consider a merge strategy.
+    const bool replaceExistingCues = m_replaceCuesOnPendingImport;
+    m_replaceCuesOnPendingImport = false;
     for (const CuePointer& pCue : std::as_const(m_cuePoints)) {
         if (!m_pCueInfoImporterPending->hasCueOfType(pCue->getType())) {
             cuePoints.append(pCue);
+        } else if (replaceExistingCues) {
+            // Dropped here, replaced by the imported cues of its type.
         } else {
             qWarning() << "Skipping import of Serato cues because Mixxx "
                           "Hotcues are already set. Reset them first via the "

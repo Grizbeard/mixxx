@@ -507,6 +507,29 @@ TEST_F(LibraryFileWithMetadataSyncStatusOutdatedTest, reimportTrackMetadataWithS
             importedTrackRecord.getSourceSynchronizedAt());
 }
 
+TEST_F(LibraryFileWithMetadataSyncStatusOutdatedTest,
+        reimportTrackMetadataWithHonorExternalMetadata) {
+    const mixxx::TrackRecord outdatedTrackRecord =
+            prepareTestTrack()->getRecord();
+
+    const auto syncTrackMetadataConfigScope =
+            SyncTrackMetadataConfigScope(m_pConfig);
+
+    // No sync: Mixxx writes nothing into files, but reads a changed one.
+    syncTrackMetadataConfigScope.setConfig(false);
+    m_pConfig->setValue(mixxx::library::prefs::kHonorExternalMetadataConfigKey, true);
+
+    auto pTrack = loadTrack();
+    m_pConfig->setValue(mixxx::library::prefs::kHonorExternalMetadataConfigKey, false);
+    EXPECT_TRUE(pTrack);
+    const auto importedTrackRecord = pTrack->getRecord();
+    verifySourceSyncStatusOfTrack(
+            *pTrack, mixxx::TrackRecord::SourceSyncStatus::Synchronized);
+    EXPECT_LT(
+            outdatedTrackRecord.getSourceSynchronizedAt(),
+            importedTrackRecord.getSourceSynchronizedAt());
+}
+
 TEST_F(LibraryFileWithMetadataSyncStatusOutdatedTest, doNotReimportTrackMetadataWithSyncDisabled) {
     const mixxx::TrackRecord outdatedTrackRecord =
             prepareTestTrack()->getRecord();
