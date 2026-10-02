@@ -145,14 +145,6 @@ CueControl::CueControl(const QString& group,
             this,
             &CueControl::setHotcueIndicesSortedByPositionCompress,
             Qt::DirectConnection);
-
-    // On a paused deck a held hot cue already plays only while held (its
-    // preview), and on a playing one a press jumps. With the gate on, a press
-    // previews on a playing deck too: it plays from the cue while held, and
-    // the release stops the deck back on the cue. Saved with the settings.
-    m_pHotcueGate = std::make_unique<ControlPushButton>(
-            ConfigKey(group, "hotcue_gate"), true);
-    m_pHotcueGate->setButtonMode(mixxx::control::ButtonMode::Toggle);
 }
 
 CueControl::~CueControl() {
@@ -1231,8 +1223,7 @@ void CueControl::hotcueActivate(HotcueControl* pControl, double value, HotcueSet
         // pressed
         if (pCue && pCue->getPosition().isValid() &&
                 pCue->getType() != mixxx::CueType::Invalid) {
-            if (m_pPlay->toBool() && m_currentlyPreviewingIndex == Cue::kNoHotCue &&
-                    !m_pHotcueGate->toBool()) {
+            if (m_pPlay->toBool() && m_currentlyPreviewingIndex == Cue::kNoHotCue) {
                 // playing by Play button
                 switch (pCue->getType()) {
                 case mixxx::CueType::HotCue:

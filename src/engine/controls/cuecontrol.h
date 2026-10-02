@@ -380,9 +380,6 @@ class CueControl : public EngineControl {
     std::unique_ptr<ControlPushButton> m_pSortHotcuesByPos;
     std::unique_ptr<ControlPushButton> m_pSortHotcuesByPosCompress;
 
-    // Hot cues play only while held, also on a playing deck.
-    std::unique_ptr<ControlPushButton> m_pHotcueGate;
-
     QAtomicPointer<HotcueControl> m_pCurrentSavedLoopControl;
     QAtomicPointer<HotcueControl> m_pCurrentSavedJumpControl;
 
