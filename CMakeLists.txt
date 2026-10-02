@@ -1260,6 +1260,7 @@ add_library(
   src/effects/backends/builtin/distortioneffect.cpp
   src/effects/backends/builtin/echoeffect.cpp
   src/effects/backends/builtin/filtereffect.cpp
+  src/effects/backends/builtin/filtersendeffect.cpp
   src/effects/backends/builtin/flangereffect.cpp
   src/effects/backends/builtin/gaineffect.cpp
   src/effects/backends/builtin/glitcheffect.cpp
@@ -2968,6 +2969,7 @@ if(BUILD_TESTING)
     src/test/rangelist_test.cpp
     src/test/readaheadmanager_test.cpp
     src/test/remixcrossoverlink_test.cpp
+    src/test/filtersendeffect_test.cpp
     src/test/remixeffect_test.cpp
     src/test/removabledevicewatcher_test.cpp
     src/test/replaygaintest.cpp
