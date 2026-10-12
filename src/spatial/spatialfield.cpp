@@ -100,7 +100,7 @@ SpatialField::SpatialField(int decks, QWidget* pParent)
             source.pFront = makePoll(group, "spatial_front");
             source.pFrontBlend = makePoll(group, "spatial_front_blend");
             source.pColor = makePoll(colorGroupForSource(deck, slot), "color");
-            source.pSend = makePoll(group, "spatial_fx_send");
+            source.pSend = makePoll(group, "spatial_fx");
             source.pSetAzimuth = new ControlProxy(group, "spatial_azimuth", this,
                     ControlFlag::NoAssertIfMissing);
             source.pSetSpread = new ControlProxy(group, "spatial_spread", this,

@@ -72,13 +72,10 @@ SpatialBasicStem::SpatialBasicStem(int deck, int slot, QWidget* pParent)
     pPan->setFormatter(degrees);
     auto* pWidth = new SpatialKnob(group, "spatial_width", 0, 1, tr("WIDTH"), this);
     pWidth->setFormatter([](double v) { return degrees(v * 180); });
-    auto* pSend = new SpatialKnob(group, "spatial_fx_send", 0, 1, tr("SEND"), this);
-    pSend->setFormatter(percent);
-    pSend->setAccent(kTeal);
-    for (SpatialKnob* pKnob : {pPan, pWidth, pSend}) {
-        if (pKnob != pSend) {
-            pKnob->setAccent(accent);
-        }
+    auto* pSpread = new SpatialKnob(group, "spatial_spread", 0, 1, tr("SPREAD"), this);
+    pSpread->setFormatter(percent);
+    for (SpatialKnob* pKnob : {pPan, pWidth, pSpread}) {
+        pKnob->setAccent(accent);
         pLayout->addWidget(pKnob);
         m_knobs.append(pKnob);
     }
@@ -96,7 +93,8 @@ SpatialBasicStem::SpatialBasicStem(int deck, int slot, QWidget* pParent)
     m_pAuto = pAuto;
     m_pUnit = std::make_unique<PollingControlProxy>(
             group, "spatial_autopan_unit", ControlFlag::AllowMissingOrInvalid);
-    auto* pFront = toggle(group, "spatial_front", tr("FRONT"), kHotOrange);
+    // FX: the stem joins the Spatial FX unit.
+    auto* pFx = toggle(group, "spatial_fx", tr("FX"), kTeal);
     // Touch only: which auto-pan unit the stem follows.
     auto* pUnits = new QHBoxLayout();
     pUnits->setSpacing(2);
@@ -113,9 +111,9 @@ SpatialBasicStem::SpatialBasicStem(int deck, int slot, QWidget* pParent)
     }
     pLayout->addWidget(pAuto);
     pLayout->addLayout(pUnits);
-    pLayout->addWidget(pFront);
+    pLayout->addWidget(pFx);
     m_buttons.append(pAuto);
-    m_buttons.append(pFront);
+    m_buttons.append(pFx);
     setMinimumWidth(100);
     poll();
 }
@@ -266,9 +264,23 @@ SpatialBasicFx::SpatialBasicFx(SpatialPresetBank* pBank, QWidget* pParent)
         pKnob->setAccent(kTeal);
         pLayout->addWidget(pKnob);
     }
-    pLayout->addWidget(fader(group, "level", tr("LEVEL"), kTeal), 1);
+    pLayout->addWidget(fader(group, "mix", tr("MIX"), kTeal), 1);
     pLayout->addWidget(toggle(QStringLiteral("[SpatialDelay]"), "enabled", tr("DELAY"), kGreen));
     pLayout->addWidget(toggle(QStringLiteral("[SpatialReverb]"), "enabled", tr("REVERB"), kGreen));
+    // Touch only: the mix mode, like the stems' A / B row.
+    auto* pModes = new QHBoxLayout();
+    pModes->setSpacing(2);
+    for (int mode = 0; mode <= 1; ++mode) {
+        auto* pMode = new SpatialButton(group,
+                "mix_mode",
+                SpatialButton::Mode::Select,
+                mode == 0 ? tr("D/W") : tr("D+W"));
+        pMode->setValue(mode);
+        pMode->setAccent(kTeal);
+        pMode->setMinimumHeight(36);
+        pModes->addWidget(pMode);
+    }
+    pLayout->addLayout(pModes);
     auto* pPresets = new SpatialActionButton(tr("PRESETS"), nullptr, this);
     pPresets->setAction([pBank, pPresets]() {
         SpatialPresetPopup::open(

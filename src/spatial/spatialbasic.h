@@ -62,9 +62,10 @@ class SpatialBasicFx : public SpatialPanel {
 /// Control XL MK3, each with 3 knobs, 1 fader and 2 buttons. Left to right:
 ///   AUTO-PAN: shape, wave, beats; size; reverse, and A/B choosing which
 ///     unit the column plays ([Spatial],autopan_focus).
-///   6 stems (deck 1 and 2: DRUMS, INST, VOCAL): pan, width, FX send;
-///     volume; auto-pan, Front. The touch A/B buttons pick the unit.
-///   SPATIAL FX: the SPACE, ECHO and TONE macros; LEVEL; delay on, reverb on.
+///   6 stems (deck 1 and 2: DRUMS, INST, VOCAL): pan, width, spread;
+///     volume; auto-pan, FX. The touch A/B buttons pick the unit.
+///   SPATIAL FX: the SPACE, ECHO and TONE macros; MIX (dry/wet); delay on,
+///     reverb on. Touch D/W and D+W buttons pick the mix mode.
 class SpatialBasicSurface : public QWidget {
     Q_OBJECT
   public:

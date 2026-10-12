@@ -5,27 +5,44 @@
 #include <memory>
 
 class ControlPotmeter;
+class ControlPushButton;
 
 namespace mixxx::spatial {
 
 /// The Spatial FX unit's macro knobs, for the Basic layout and a
-/// controller: three knobs and a level fader that play the delay and
-/// reverb together, like an effect unit's meta knob and mix.
+/// controller: three knobs that play the delay and reverb together, like an
+/// effect unit's meta knob, and the unit's mix, as in a Mixxx effect unit.
+/// Stems join the unit with their FX button (spatial_fx).
 ///
 /// At 0.5 a macro leaves the unit as its settings (or the loaded preset)
 /// say; turning it pushes those settings towards their extremes:
 ///   SPACE  reverb decay, size and pre-delay: small room .. endless hall
 ///   ECHO   delay feedback and how much of it goes on into the reverb
 ///   TONE   dark .. bright: delay tone up, reverb damping down
-///   LEVEL  the whole unit's wet level (1 = as set)
+///   MIX    dry/wet, with mix_mode as in Mixxx:
+///          D/W (0): FX stems play dry * (1 - mix) + wet * mix
+///          D+W (1): FX stems play dry + wet * mix
+///          With the delay and reverb both off the unit is bypassed: FX
+///          stems play dry whatever the mix.
 ///
 /// Controls, group [SpatialFX]: space, echo, tone (0..1, default 0.5),
-/// level (0..1, default 1). Not persisted: they are performance controls.
+/// mix (0..1, default 1), mix_mode (default 1, D+W; persisted). The knobs
+/// and mix are not persisted: they are performance controls.
 struct FxMeta {
     double space = 0.5;
     double echo = 0.5;
     double tone = 0.5;
-    double level = 1;
+    double mix = 1;
+    bool dryPlusWet = true;
+
+    /// The wet level: the mix, in either mode.
+    double wet() const {
+        return std::clamp(mix, 0.0, 1.0);
+    }
+    /// The dry level of an FX stem, when the unit is processing.
+    double dry() const {
+        return dryPlusWet ? 1.0 : 1.0 - std::clamp(mix, 0.0, 1.0);
+    }
 
     /// Moves `base` towards `low` (macro below 0.5) or `high` (above).
     static double push(double base, double macro, double low, double high) {
@@ -76,7 +93,8 @@ class SpatialFxMetaControls {
     std::unique_ptr<ControlPotmeter> m_pSpace;
     std::unique_ptr<ControlPotmeter> m_pEcho;
     std::unique_ptr<ControlPotmeter> m_pTone;
-    std::unique_ptr<ControlPotmeter> m_pLevel;
+    std::unique_ptr<ControlPotmeter> m_pMix;
+    std::unique_ptr<ControlPushButton> m_pMixMode;
 };
 
 } // namespace mixxx::spatial

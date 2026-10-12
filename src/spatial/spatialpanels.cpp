@@ -38,11 +38,13 @@ QString percent(double value) {
 
 QWidget* routingNote(QWidget* pParent) {
     auto* pNote = new QLabel(QObject::tr(
-            "Signal: each stem's FX SEND feeds the DELAY and, at DIRECT IN, the "
+            "Signal: each stem with FX on feeds the DELAY and, at DIRECT IN, the "
             "REVERB. The delay's echoes go to the speakers and, at TO REVERB, into "
             "the reverb too. So the reverb works with the delay off; with DIRECT IN "
-            "at 0 it hears only the echoes. The Basic layout's SPACE / ECHO / TONE "
-            "macros push these settings live; saving a preset keeps what they do."), pParent);
+            "at 0 it hears only the echoes. MIX sets the wet level; in D/W it also "
+            "fades the FX stems' dry, in D+W the dry stays. With both units off "
+            "the FX stems play dry. The Basic layout's SPACE / ECHO / TONE macros "
+            "push these settings live; saving a preset keeps what they do."), pParent);
     pNote->setWordWrap(true);
     pNote->setStyleSheet(QStringLiteral("color: #777; font-size: 12px;"));
     return pNote;
@@ -269,8 +271,7 @@ SpatialStemStrip::SpatialStemStrip(int deck, int slot, QWidget* pParent)
         return degrees(v * 180);
     });
     auto* pSpread = slider(group, "spatial_spread", 0, 1, tr("SPREAD"), accent);
-    auto* pSend = slider(group, "spatial_fx_send", 0, 1, tr("FX SEND"), kTeal);
-    for (SpatialSlider* pSlider : {pPan, pWidth, pSpread, pSend}) {
+    for (SpatialSlider* pSlider : {pPan, pWidth, pSpread}) {
         pLayout->addWidget(pSlider);
         m_sliders.append(pSlider);
     }
@@ -294,9 +295,15 @@ SpatialStemStrip::SpatialStemStrip(int deck, int slot, QWidget* pParent)
     m_pOffset = pOffset;
     pLayout->addWidget(pOffset);
     m_sliders.append(pOffset);
+    auto* pFrontRow = new QHBoxLayout();
+    pFrontRow->setSpacing(2);
+    // FX: the stem joins the Spatial FX unit (teal, like the FX tab).
+    auto* pFx = toggle(group, "spatial_fx", tr("FX"), kTeal);
     auto* pFront = toggle(group, "spatial_front", tr("FRONT"), kHotOrange);
-    pLayout->addWidget(pFront);
-    m_buttons = {pAuto, pUnitA, pUnitB, pFront};
+    pFrontRow->addWidget(pFx, 1);
+    pFrontRow->addWidget(pFront, 1);
+    pLayout->addLayout(pFrontRow);
+    m_buttons = {pAuto, pUnitA, pUnitB, pFx, pFront};
 
     setMinimumWidth(104);
     poll();
@@ -588,6 +595,24 @@ SpatialFxPanel::SpatialFxPanel(
         }
     }
     pLayout->addLayout(pTabs);
+
+    // The unit's mix, as on a Mixxx effect unit.
+    const QString fx = QStringLiteral("[SpatialFX]");
+    auto* pMixRow = new QHBoxLayout();
+    pMixRow->setSpacing(4);
+    auto* pMixLabel = new SpatialLabel(tr("MIX"), this);
+    pMixLabel->setFixedWidth(64);
+    pMixRow->addWidget(pMixLabel);
+    auto* pMix = slider(fx, "mix", 0, 1, tr("DRY / WET"), kTeal);
+    pMix->setParent(this);
+    pMixRow->addWidget(pMix, 6);
+    auto* pDryWet = select(fx, "mix_mode", 0, tr("D/W"), kTeal);
+    auto* pDryPlusWet = select(fx, "mix_mode", 1, tr("D+W"), kTeal);
+    for (SpatialButton* pButton : {pDryWet, pDryPlusWet}) {
+        pButton->setParent(this);
+        pMixRow->addWidget(pButton, 1);
+    }
+    pLayout->addLayout(pMixRow);
     pLayout->addWidget(m_pContent, 1);
     pLayout->addWidget(routingNote(this));
     showUnit(m_pConfig->getValue(ConfigKey("[SpatialWindow]", "fx_unit"), 0));

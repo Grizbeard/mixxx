@@ -545,6 +545,63 @@ TEST_F(SpatialBusTest, DualBandSwitchesGlideWithoutClicks) {
     }
 }
 
+TEST_F(SpatialBusTest, TheFxMixSetsTheDryOfFxStemsLikeMixxx) {
+    // The delay on, so the unit processes, but silent, so only the dry is
+    // measured.
+    set("[SpatialDelay]", "enabled", 1);
+    set("[SpatialDelay]", "level", 0);
+    const auto dryLevel = [&] {
+        const auto out = run(20, 0, sines(1000, 1000, 0.5));
+        return rmsOf(out[0], 5 * kFrames);
+    };
+    const double full = dryLevel();
+    ASSERT_GT(full, 0.1);
+    // Not on the unit: the mix does nothing.
+    set("[SpatialFX]", "mix_mode", 0);
+    set("[SpatialFX]", "mix", 1);
+    EXPECT_NEAR(dryLevel(), full, 1e-6);
+    // On the unit, D/W: the dry fades with the mix.
+    set("[Channel1_Stem1]", "spatial_fx", 1);
+    EXPECT_LT(dryLevel(), full * 1e-4);
+    set("[SpatialFX]", "mix", 0.5);
+    EXPECT_NEAR(dryLevel(), full * 0.5, full * 1e-3);
+    // D+W: the dry stays.
+    set("[SpatialFX]", "mix_mode", 1);
+    set("[SpatialFX]", "mix", 1);
+    EXPECT_NEAR(dryLevel(), full, full * 1e-3);
+    // D/W with nothing enabled: bypassed, dry.
+    set("[SpatialFX]", "mix_mode", 0);
+    set("[SpatialDelay]", "enabled", 0);
+    EXPECT_NEAR(dryLevel(), full, full * 1e-3);
+}
+
+TEST_F(SpatialBusTest, OnlyFxStemsFeedTheUnit) {
+    set("[SpatialDelay]", "enabled", 1);
+    set("[SpatialDelay]", "level", 1);
+    set("[SpatialDelay]", "sync", 1);
+    set("[SpatialDelay]", "beats", 1);
+    set("[SpatialDelay]", "feedback", 0);
+    // 0.1 s of tone, then silence: anything after 0.5 s is an echo.
+    const auto burst = [](CSAMPLE* pOut, int frame) {
+        for (int f = 0; f < kFrames; ++f) {
+            const double t = (frame + f) / kRate;
+            pOut[2 * f] = pOut[2 * f + 1] =
+                    t < 0.1 ? static_cast<CSAMPLE>(0.5 * std::sin(2 * M_PI * 1000 * t)) : 0.0f;
+        }
+    };
+    const auto echoes = [&] {
+        double energy = 0;
+        for (const auto& channel : run(70, 0, burst)) {
+            const double level = rmsOf(channel, static_cast<std::size_t>(0.5 * kRate));
+            energy += level * level;
+        }
+        return std::sqrt(energy);
+    };
+    EXPECT_EQ(echoes(), 0);
+    set("[Channel1_Stem1]", "spatial_fx", 1);
+    EXPECT_GT(echoes(), 1e-3);
+}
+
 TEST_F(SpatialBusTest, TheLfFeedDoesNotDependOnPosition) {
     connect(6, true);
     set("[Spatial]", "lf_crossover_hz", 100);

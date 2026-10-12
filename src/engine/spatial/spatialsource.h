@@ -36,6 +36,8 @@ struct SpatialRenderContext {
     double lowNorm = 1.5;
     // Sharp highs: the high band pans with the intensity law.
     bool sharpHighs = false;
+    // The dry level of stems on the FX unit (its D/W mix), this callback.
+    float fxDry = 1;
 };
 
 /// Where dual-band panning splits lows from highs (Hughes et al. 2018).
@@ -49,7 +51,8 @@ constexpr double kBandCrossoverHz = 700;
 ///   spatial_azimuth   pan, degrees, 0 = front, wraps (±180)
 ///   spatial_width     0..1 = 0..180° between the stem's L and R
 ///   spatial_spread    0 = a point on the ring, 1 = every speaker
-///   spatial_fx_send   post-fader send to the Spatial FX unit
+///   spatial_fx        on the Spatial FX unit: the stem feeds it post-fader,
+///                     and its dry follows the unit's mix ([SpatialFX])
 ///   spatial_autopan   follow an auto-pan unit; the pan rotates its shape
 ///   spatial_autopan_unit    1 or 2
 ///   spatial_autopan_offset  phase offset, fraction of the shape's cycle
@@ -87,7 +90,7 @@ class SpatialSource {
     std::unique_ptr<ControlPotmeter> m_pAzimuth;
     std::unique_ptr<ControlPotmeter> m_pWidth;
     std::unique_ptr<ControlPotmeter> m_pSpread;
-    std::unique_ptr<ControlPotmeter> m_pFxSend;
+    std::unique_ptr<ControlPushButton> m_pFx;
     std::unique_ptr<ControlPushButton> m_pAutopan;
     std::unique_ptr<ControlPotmeter> m_pAutopanUnit;
     std::unique_ptr<ControlPotmeter> m_pAutopanOffset;
@@ -110,6 +113,7 @@ class SpatialSource {
     Biquad m_split[2];
     double m_splitRate = 0;
     float m_send = 0;
+    float m_dry = 1;
     double m_frontBlend = 0;
     float m_peak = 0;
     float m_meter = 0;

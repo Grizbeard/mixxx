@@ -11,7 +11,7 @@ SpatialSource::SpatialSource(const QString& group)
           m_pAzimuth(makePot(group, "spatial_azimuth", -180, 180, 0, false, true)),
           m_pWidth(makePot(group, "spatial_width", 0, 1, 1.0 / 3)),
           m_pSpread(makePot(group, "spatial_spread", 0, 1, 0)),
-          m_pFxSend(makePot(group, "spatial_fx_send", 0, 1, 0)),
+          m_pFx(makeToggle(group, "spatial_fx")),
           m_pAutopan(makeToggle(group, "spatial_autopan")),
           m_pAutopanUnit(makePot(group, "spatial_autopan_unit", 1, 2, 1)),
           m_pAutopanOffset(makePot(group, "spatial_autopan_offset", 0, 1, 0)),
@@ -90,7 +90,11 @@ void SpatialSource::render(const CSAMPLE* pStereo,
     const int speakers = context.pLayout->count();
     const double rate = context.sampleRate;
     const double frontTarget = m_pFront->toBool() ? 1.0 : 0.0;
-    const auto sendTarget = static_cast<float>(std::clamp(m_pFxSend->get(), 0.0, 1.0));
+    const bool fx = m_pFx->toBool();
+    const float sendTarget = fx ? 1.0f : 0.0f;
+    // The dry glides to its target over this callback, as Mixxx ramps a mix.
+    const float dryTarget = fx ? std::clamp(context.fxDry, 0.0f, 1.0f) : 1.0f;
+    const float dryStep = (dryTarget - m_dry) / frames;
     const auto alpha = static_cast<float>(
             smoothingCoefficient(kGainSmoothingSeconds, kSubBlock, rate));
     const SpatialBus& bus = context.bus;
@@ -199,9 +203,15 @@ void SpatialSource::render(const CSAMPLE* pStereo,
 
         const CSAMPLE* pIn = pStereo + 2 * start;
         for (int j = 0; j < n; ++j) {
-            const float left = pIn[2 * j];
-            const float right = pIn[2 * j + 1];
+            const float inLeft = pIn[2 * j];
+            const float inRight = pIn[2 * j + 1];
             const int frame = start + j;
+            // The dry path; the FX send takes the stem whatever the mix.
+            if (dryStep != 0) {
+                m_dry = frame + 1 == frames ? dryTarget : m_dry + dryStep;
+            }
+            const float left = inLeft * m_dry;
+            const float right = inRight * m_dry;
             if (m_dualBand) {
                 // Main gains on the full band, plus the low band's difference
                 // on the low-passed input: lows + (full - lows) = full, so
@@ -225,9 +235,9 @@ void SpatialSource::render(const CSAMPLE* pStereo,
             }
             bus.lf[frame] += 0.5f * (left + right);
             m_send += sendStep;
-            bus.sendLeft[frame] += left * m_send;
-            bus.sendRight[frame] += right * m_send;
-            peak = std::max(peak, std::max(std::abs(left), std::abs(right)));
+            bus.sendLeft[frame] += inLeft * m_send;
+            bus.sendRight[frame] += inRight * m_send;
+            peak = std::max(peak, std::max(std::abs(inLeft), std::abs(inRight)));
         }
     }
     m_peak = std::max(m_peak, peak);

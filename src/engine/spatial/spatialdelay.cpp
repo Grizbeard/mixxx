@@ -80,6 +80,10 @@ int SpatialDelay::echoesPerCycle(int points, double echoTime, double polyStep) {
     return kMaxTaps;
 }
 
+bool SpatialDelay::isEnabled() const {
+    return m_pEnabled->toBool();
+}
+
 void SpatialDelay::process(const float* pSendLeft,
         const float* pSendRight,
         int frames,
@@ -203,7 +207,7 @@ void SpatialDelay::process(const float* pSendLeft,
     const auto gateCoefficient = static_cast<float>(smoothingCoefficient(
             0.0005 + std::clamp(m_pGateSmooth->get(), 0.0, 1.0) * 0.0195, 1, sampleRate));
 
-    const auto level = static_cast<float>(std::clamp(m_pLevel->get(), 0.0, 1.0) * meta.level);
+    const auto level = static_cast<float>(std::clamp(m_pLevel->get(), 0.0, 1.0) * meta.wet());
     const auto toReverb = static_cast<float>(
             std::clamp(meta.delayToReverb(m_pToReverb->get()), 0.0, 1.0));
     const auto enableStep = static_cast<float>(1.0 / (kEnableFadeSeconds * sampleRate));

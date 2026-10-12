@@ -14,7 +14,7 @@ deck stems: Bass folded into Other = INST (Mixxx shows 3 stems), then stem volum
              ─► its own copy of the deck QuickEffect + assigned FX units ─► VBAP pan (pan, width, spread, auto-pan, Front)
                                                                          ├─► speaker bus
                                                                          ├─► LF sum (pre-pan mono)
-                                                                         └─► FX send ─► spatial delay ─► (to reverb) ─► spatial reverb
+                                                                         └─► FX (on) ─► spatial delay ─► (to reverb) ─► spatial reverb
 speaker bus + FX returns ─► master volume ─► LR4 high-pass (optional) ─► per-speaker delay/trim ─► linked limiter ─► Spatial output
 LF sum  + FX returns     ─► master volume ─► LR4 low-pass ─► LF delay/trim/polarity ─────────────┘
 ```
@@ -41,7 +41,7 @@ The controls are keys on `[ChannelN_Stem1]` (Drums), `[ChannelN_Stem3]` (INST) a
 | `spatial_azimuth` | ±180°, wraps | Pan. 0 = front, 90 = right. With auto-pan, it rotates the shape. |
 | `spatial_width` | 0–1 = 0–180° | Angle between the stem's L and R. The default (60°) is the front pair on a 6-speaker ring. |
 | `spatial_spread` | 0–1 | 0 = a point on the ring; 1 = equal on every speaker. |
-| `spatial_fx_send` | 0–1 | Post-fader send to the Spatial FX unit. |
+| `spatial_fx` | toggle | On the Spatial FX unit, like a Mixxx effect-unit assign button: the stem feeds the unit post-fader, and its dry follows the unit's MIX (see Routing). |
 | `spatial_autopan` | toggle | Follow an auto-pan unit. |
 | `spatial_autopan_unit` | 1 / 2 | Which unit: A or B. |
 | `spatial_autopan_offset` | 0–1 | Phase offset as a fraction of the shape's cycle, so two stems can chase each other. |
@@ -98,13 +98,20 @@ The controls are keys on `[ChannelN_Stem1]` (Drums), `[ChannelN_Stem3]` (INST) a
 ### Routing
 
 ```
-stem FX SEND ─┬─► DELAY ──► speakers
-              │      └── × TO REVERB ──┐
-              └─ × DIRECT IN ──────────┴─► REVERB ──► speakers
+stem with FX on ─┬─► DELAY ──► × MIX ──► speakers
+                 │      └── × TO REVERB ──┐
+                 └─ × DIRECT IN ──────────┴─► REVERB ──► × MIX ──► speakers
+stem dry ──► × (D/W: 1 − MIX, D+W: 1) ──► speakers
 ```
 
-- **One send per stem feeds both units in parallel.** The reverb works with the delay off.
-- **DIRECT IN** (`[SpatialReverb],direct`, default 1) is how much of the send reaches the reverb directly. At 0 the reverb hears only the echoes: echo-into-wash throws.
+- **Stems join the unit with their FX button.** Every FX stem feeds both units in parallel, at full post-fader level. The reverb works with the delay off.
+- **MIX** (`[SpatialFX],mix`, default 1) works like a Mixxx effect unit's mix knob, with the same two modes (`[SpatialFX],mix_mode`, remembered):
+  - **D/W** (0): FX stems play dry × (1 − mix) + wet × mix. At the top only the echoes and reverb are left, for wash-outs.
+  - **D+W** (1, the default): FX stems play dry + wet × mix. The dry never drops.
+  - As in Mixxx, with the delay and reverb both off the unit is bypassed, and FX stems play dry whatever the mix.
+  - Stems with FX off are never affected.
+  - One difference from Mixxx: Mixxx's own Echo and Reverb carry the dry inside their wet signal, so in Mixxx they keep the dry even in D/W at full. Here the wet is only the echoes and the tail, so D/W fades the dry all the way out.
+- **DIRECT IN** (`[SpatialReverb],direct`, default 1) is how much of the FX stems reaches the reverb directly. At 0 the reverb hears only the echoes: echo-into-wash throws.
 
 ### Presets
 
@@ -128,7 +135,7 @@ stem FX SEND ─┬─► DELAY ──► speakers
   - `damping`, and `lowcut` (default 250 Hz, which keeps kick and bass out);
   - `modulation`, for a lush tail without ringing;
   - `shimmer`: an octave-up feedback, the "angelic" trance pad;
-  - `duck`: pulls the tail down while the send is loud, so the vocal stays clear and the wash fills the gaps;
+  - `duck`: pulls the tail down while the FX stems are loud, so the vocal stays clear and the wash fills the gaps;
   - `freeze`: holds the tail.
 - **Presets:** see above; **Vocal Space** (9 s, 60 ms pre-delay, light duck) is the starting point.
 
@@ -186,7 +193,8 @@ stem FX SEND ─┬─► DELAY ──► speakers
   - Drag a dot: angle = pan, distance from the centre = spread. With auto-pan, dragging turns the shape.
   - Double-tap a dot to toggle Front.
   - Every finger drags its own dot or fader, so several can move at once.
-- **Deck strips:** volume, pan, width, spread, FX send, AUTO with A / B, offset, FRONT, and ALL FRONT per deck.
+- **Deck strips:** volume, pan, width, spread, AUTO with A / B, offset, FX and FRONT, and ALL FRONT per deck.
+- **SPATIAL FX tab:** presets, the DELAY and REVERB sub-tabs with their on buttons, and the MIX fader with **D/W** and **D+W**.
   - Faders are relative, so touching never makes them jump.
   - Double-tap a fader to reset it.
 - **Tabs:** Auto-pan A, Auto-pan B, Spatial Delay, Spatial Reverb.
@@ -201,8 +209,8 @@ stem FX SEND ─┬─► DELAY ──► speakers
 | Column | Knob 1 | Knob 2 | Knob 3 | Fader | Button 1 | Button 2 |
 |---|---|---|---|---|---|---|
 | 1 AUTO-PAN | `shape` | `wave` | `beats` | `size` | `direction` (reverse) | `[Spatial],autopan_focus` (A / B) |
-| 2-4 deck 1 DRUMS / INST / VOCAL, 5-7 deck 2 | `spatial_azimuth` (pan) | `spatial_width` | `spatial_fx_send` | `volume` | `spatial_autopan` | `spatial_front` |
-| 8 SPATIAL FX | `[SpatialFX],space` | `[SpatialFX],echo` | `[SpatialFX],tone` | `[SpatialFX],level` | `[SpatialDelay],enabled` | `[SpatialReverb],enabled` |
+| 2-4 deck 1 DRUMS / INST / VOCAL, 5-7 deck 2 | `spatial_azimuth` (pan) | `spatial_width` | `spatial_spread` | `volume` | `spatial_autopan` | `spatial_fx` |
+| 8 SPATIAL FX | `[SpatialFX],space` | `[SpatialFX],echo` | `[SpatialFX],tone` | `[SpatialFX],mix` (dry/wet) | `[SpatialDelay],enabled` | `[SpatialReverb],enabled` |
 
 - **PRESETS** at the foot of the AUTO-PAN and SPATIAL FX columns opens that tool's preset list; tap one to load it. Auto-pan presets load onto the unit the column is playing. These buttons are touch only, not on the controller.
 - **Unit colours:** auto-pan unit **A is green and B is orange** everywhere: the AUTO-PAN B tab, every B button, the AUTO button (which follows the stem's unit), the Basic auto-pan column (it changes colour with A / B), and the paths in the room view.
@@ -211,6 +219,7 @@ Notes on the columns:
 - **Stem columns:**
   - The stem groups are `[ChannelN_Stem1]` (DRUMS), `[ChannelN_Stem3]` (INST) and `[ChannelN_Stem4]` (VOCAL).
   - The A / B choice of auto-pan unit stays on the touch screen (`spatial_autopan_unit`).
+  - Front is not on the Basic layout or the controller; it is in Advanced (per stem, and ALL FRONT per deck), and a double-tap on a stem's dot in the room view.
 - **Auto-pan column:**
   - It plays unit A or B (`[SpatialAutopan1]` / `[SpatialAutopan2]`), chosen by `autopan_focus`. On the controller, the column's last button switches between them.
   - SHAPE, WAVE and BEATS are stepped knobs; the window draws the shape and wave on them.
@@ -220,7 +229,7 @@ Notes on the columns:
     - **ECHO:** delay feedback, and how much of it goes into the reverb.
     - **TONE:** dark to bright; it lifts the delay's tone and lowers the reverb's damping together.
   - At the middle (shown as 0) a macro leaves the settings exactly as set or as the preset loaded them; turning it pushes them towards their extremes.
-  - **LEVEL** is the whole unit's wet level, like an effect unit's mix.
+  - **MIX** is the unit's dry/wet fader. The touch **D/W** and **D+W** buttons under REVERB choose its mode (see Routing).
   - **Presets and macros:** loading an FX preset re-centres the macros. Saving one first writes what the macros are doing into the settings, so the preset sounds as heard.
   - The macros are not saved between sessions.
 
@@ -232,7 +241,7 @@ Notes on the columns:
 4. **Open the Spatial Mixer and try things:**
    - Drag the vocal dot around the room.
    - Turn on AUTO for the drums with unit A on a 4-corner square wave at 1 beat.
-   - Send the vocal to FX and try the delay on dotted 1/8 with POLY at 1 beat, then the reverb's Vocal Space preset.
+   - Turn on FX for the vocal and try the delay on dotted 1/8 with POLY at 1 beat, then the reverb's Vocal Space preset.
 5. **Check the mixer still drives the room.** The Reloop's EQ, filter, faders, crossfader and FX should all act on the spatial mix.
 
 ## 9. Known limits and next steps

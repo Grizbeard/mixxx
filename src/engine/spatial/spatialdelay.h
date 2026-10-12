@@ -53,6 +53,8 @@ class SpatialDelay {
 
     SpatialDelay();
 
+    bool isEnabled() const;
+
     /// Adds the echo return to the speakers and LF, and the echoes destined
     /// for the reverb to `pToReverb`.
     void process(const float* pSendLeft,

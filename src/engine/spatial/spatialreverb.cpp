@@ -80,6 +80,10 @@ SpatialReverb::SpatialReverb()
     }
 }
 
+bool SpatialReverb::isEnabled() const {
+    return m_pEnabled->toBool();
+}
+
 float SpatialReverb::directLevel() const {
     return static_cast<float>(std::clamp(m_pDirect->get(), 0.0, 1.0));
 }
@@ -187,7 +191,7 @@ void SpatialReverb::process(const float* pIn,
     const double release = smoothingCoefficient(0.25, 1, sampleRate);
     const auto fadeStep = static_cast<float>(1.0 / (kFadeSeconds * sampleRate));
     const float inputTarget = freeze ? 0.0f : 1.0f;
-    const auto level = static_cast<float>(std::clamp(m_pLevel->get(), 0.0, 1.0) * meta.level);
+    const auto level = static_cast<float>(std::clamp(m_pLevel->get(), 0.0, 1.0) * meta.wet());
 
     float outputPeak = 0;
     std::array<float, kLines> s{};

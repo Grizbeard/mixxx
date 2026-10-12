@@ -196,6 +196,7 @@ class EngineSpatialOutput : public AudioSource {
     bool m_evenLows = false;
     double m_lowNorm = 1.5;
     bool m_sharpHighs = false;
+    float m_fxDry = 1;
     std::size_t m_frames = 0;
     double m_sampleRate = 0;
     std::vector<bool> m_rendered;

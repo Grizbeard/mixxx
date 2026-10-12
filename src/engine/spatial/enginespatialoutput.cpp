@@ -211,6 +211,10 @@ void EngineSpatialOutput::beginCallback(std::size_t frames,
     m_evenLows = m_pEvenLows->toBool();
     m_lowNorm = 1 + std::clamp(m_pLowRoom->get(), 0.0, 1.0);
     m_sharpHighs = m_pSharpHighs->toBool();
+    // The FX unit's D/W mix sets its stems' dry. As in Mixxx, a unit with
+    // nothing enabled is bypassed.
+    const bool processing = m_pDelay->isEnabled() || m_pReverb->isEnabled();
+    m_fxDry = processing ? static_cast<float>(m_pFxMeta->values().dry()) : 1.0f;
 
     std::optional<double> beatLength;
     std::optional<double> beatFraction;
@@ -241,6 +245,7 @@ void EngineSpatialOutput::addSource(int deck, int slot, const CSAMPLE* pStereo) 
     context.evenLows = m_evenLows;
     context.lowNorm = m_lowNorm;
     context.sharpHighs = m_sharpHighs;
+    context.fxDry = m_fxDry;
     for (int i = 0; i < kMaxSpeakers; ++i) {
         context.bus.speakers[i] = m_bus[i].data();
     }

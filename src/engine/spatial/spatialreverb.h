@@ -40,7 +40,8 @@ class SpatialReverb {
 
     SpatialReverb();
 
-    /// The share of the stems' FX send that feeds the reverb directly.
+    bool isEnabled() const;
+    /// The share of the FX stems' send that feeds the reverb directly.
     float directLevel() const;
 
     /// `pIn` is the mono input (sends + echoes), `frames` long.
