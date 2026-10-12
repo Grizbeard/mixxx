@@ -53,6 +53,12 @@ class SpatialActionButton : public SpatialTouchWidget {
     void setAction(std::function<void()> action) {
         m_action = std::move(action);
     }
+    void setText(const QString& text) {
+        if (text != m_text) {
+            m_text = text;
+            update();
+        }
+    }
     QSize sizeHint() const override {
         return {120, 44};
     }
@@ -134,8 +140,7 @@ class SpatialDelayPanel : public QWidget {
     void poll();
 
   private:
-    QList<SpatialButton*> m_beatButtons;
-    SpatialSlider* m_pTimeMs;
+    QStackedWidget* m_pTime; // beats when synced, milliseconds when not
     std::unique_ptr<PollingControlProxy> m_pSync;
 };
 
@@ -146,9 +151,10 @@ class SpatialReverbPanel : public QWidget {
     explicit SpatialReverbPanel(QWidget* pParent = nullptr);
 };
 
-/// The Spatial FX unit: delay and reverb, fed by the stems' one FX send,
-/// with one preset list for both (a preset also sets which units are on),
-/// and a sub-tab per unit, each with its on/off beside it.
+/// The Spatial FX unit, laid out like a rackmount effects unit: a header
+/// with the DELAY / REVERB selectors and the program display (one preset
+/// list for both), then the selected unit's faceplate of knobs in its own
+/// colour, beside a fixed MIX section.
 class SpatialFxPanel : public SpatialPanel {
     Q_OBJECT
   public:
@@ -164,13 +170,13 @@ class SpatialFxPanel : public SpatialPanel {
     SpatialDelayPanel* m_pDelay;
     SpatialReverbPanel* m_pReverb;
     QList<SpatialActionButton*> m_unitTabs;
+    QList<std::shared_ptr<PollingControlProxy>> m_unitEnabled;
+    int m_unit = 0;
 };
 
 /// Shared builders.
 namespace spatialpanels {
 QString beatLabel(double beats);
 QString percent(double value);
-/// How the send, delay and reverb connect, for the FX tabs.
-QWidget* routingNote(QWidget* pParent);
 QWidget* row(const QString& label, const QList<QWidget*>& widgets, QWidget* pParent);
 } // namespace spatialpanels

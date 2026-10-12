@@ -187,6 +187,11 @@ class SpatialKnob : public SpatialTouchWidget {
     void setFormatter(std::function<QString(double)> formatter);
     void setSteps(const QList<double>& steps);
     void setValuePainter(ValuePainter painter);
+    /// Equal ratios per turn (times, frequencies); needs min > 0.
+    void setLogCurve(bool log) {
+        m_log = log;
+        update();
+    }
     void setControlEnabled(bool enabled);
     void rebind(const QString& group);
 
@@ -212,6 +217,7 @@ class SpatialKnob : public SpatialTouchWidget {
     QColor m_accent;
     bool m_bipolar = false;
     bool m_enabled = true;
+    bool m_log = false;
     QList<double> m_steps;
     std::function<QString(double)> m_formatter;
     ValuePainter m_valuePainter;

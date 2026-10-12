@@ -514,6 +514,11 @@ double SpatialKnob::parameter() const {
         }
         return m_steps.size() > 1 ? static_cast<double>(best) / (m_steps.size() - 1) : 0;
     }
+    if (m_log && m_min > 0) {
+        return std::clamp(std::log(std::max(value, m_min) / m_min) / std::log(m_max / m_min),
+                0.0,
+                1.0);
+    }
     return std::clamp((value - m_min) / (m_max - m_min), 0.0, 1.0);
 }
 
@@ -522,6 +527,8 @@ void SpatialKnob::setParameter(double parameter) {
     if (!m_steps.isEmpty()) {
         const int index = static_cast<int>(std::lround(parameter * (m_steps.size() - 1)));
         m_pControl->set(m_steps[index]);
+    } else if (m_log && m_min > 0) {
+        m_pControl->set(m_min * std::pow(m_max / m_min, parameter));
     } else {
         m_pControl->set(m_min + (m_max - m_min) * parameter);
     }

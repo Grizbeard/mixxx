@@ -10,6 +10,7 @@
 
 class QHBoxLayout;
 class SpatialActionButton;
+class SpatialPresetDisplay;
 
 /// A named set of control values for one Spatial tool. A key is either a
 /// control key of the bar's group ("shape") or a full "[Group],key".
@@ -75,7 +76,20 @@ class SpatialPresetBank : public QObject {
 class SpatialPresetBar : public QWidget {
     Q_OBJECT
   public:
-    SpatialPresetBar(SpatialPresetBank* pBank, const QString& group, QWidget* pParent = nullptr);
+    /// Chips: a row with every preset. Display: a rack unit's program
+    /// display (the current preset; tap it for the list) with previous and
+    /// next.
+    enum class Style {
+        Chips,
+        Display,
+    };
+
+    SpatialPresetBar(SpatialPresetBank* pBank,
+            const QString& group,
+            QWidget* pParent = nullptr,
+            Style style = Style::Chips);
+    /// The display's colour (Display style).
+    void setAccent(const QColor& accent);
     /// Call regularly: lights the matching preset.
     void poll();
     /// Runs after a preset loads, and before the current settings are saved.
@@ -90,9 +104,14 @@ class SpatialPresetBar : public QWidget {
     void slotDelete();
 
   private:
+    void step(int direction);
+    void pollDisplay();
+
     SpatialPresetBank* m_pBank;
     const QString m_group;
-    QHBoxLayout* m_pChips;
+    const Style m_style;
+    QHBoxLayout* m_pChips = nullptr;
+    SpatialPresetDisplay* m_pDisplay = nullptr;
     QList<SpatialActionButton*> m_buttons;
     SpatialActionButton* m_pDelete;
     QString m_selected;

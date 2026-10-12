@@ -33,6 +33,11 @@ inline const QColor kOrange{0xb2, 0x4c, 0x12};    // record / analyze
 inline const QColor kHotOrange{0xf0, 0x8c, 0x00}; // slip border
 inline const QColor kGreen{0x51, 0x8f, 0x00};     // FX 1/2, QuickEffect
 inline const QColor kTeal{0x02, 0x83, 0x92};      // FX 3/4
+// The Spatial FX rack: each unit has its own colour, so switching between
+// them is unmistakable.
+inline const QColor kDelay{0x1f, 0xb8, 0xc9};     // cyan
+inline const QColor kReverb{0x9b, 0x6c, 0xf2};    // violet
+inline const QColor kRackMaster{0xc2, 0xb3, 0xa5}; // ivory, the shared mix
 inline const QColor kRed{0xa0, 0x00, 0x00};       // balance, mix
 inline const QColor kPlayPos{0x00, 0xc6, 0xff};
 inline const QColor kGain{0xb9, 0x63, 0x00};      // gain arc

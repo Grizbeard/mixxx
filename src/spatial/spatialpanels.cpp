@@ -3,6 +3,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QFontMetricsF>
 #include <QPainter>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -34,20 +35,6 @@ QString beatLabel(double beats) {
 
 QString percent(double value) {
     return QStringLiteral("%1%").arg(static_cast<int>(std::lround(value * 100)));
-}
-
-QWidget* routingNote(QWidget* pParent) {
-    auto* pNote = new QLabel(QObject::tr(
-            "Signal: each stem with FX on feeds the DELAY and, at DIRECT IN, the "
-            "REVERB. The delay's echoes go to the speakers and, at TO REVERB, into "
-            "the reverb too. So the reverb works with the delay off; with DIRECT IN "
-            "at 0 it hears only the echoes. MIX sets the wet level; in D/W it also "
-            "fades the FX stems' dry, in D+W the dry stays. With both units off "
-            "the FX stems play dry. The Basic layout's SPACE / ECHO / TONE macros "
-            "push these settings live; saving a preset keeps what they do."), pParent);
-    pNote->setWordWrap(true);
-    pNote->setStyleSheet(QStringLiteral("color: #777; font-size: 12px;"));
-    return pNote;
 }
 
 QWidget* row(const QString& label, const QList<QWidget*>& widgets, QWidget* pParent) {
@@ -114,6 +101,207 @@ SpatialButton* select(const QString& group, const char* key, double value, const
     pButton->setValue(value);
     pButton->setAccent(accent);
     return pButton;
+}
+
+// --- The FX rack ------------------------------------------------------------
+
+QColor blend(const QColor& a, const QColor& b, double t) {
+    return QColor::fromRgbF(static_cast<float>(a.redF() + (b.redF() - a.redF()) * t),
+            static_cast<float>(a.greenF() + (b.greenF() - a.greenF()) * t),
+            static_cast<float>(a.blueF() + (b.blueF() - a.blueF()) * t));
+}
+
+/// A faceplate: a brushed panel tinted with the unit's colour, a stripe of
+/// it along the top, and rack screws in the corners.
+class RackFace : public QWidget {
+  public:
+    RackFace(const QColor& accent, QWidget* pParent)
+            : QWidget(pParent),
+              m_accent(accent) {
+    }
+
+  protected:
+    void paintEvent(QPaintEvent* pEvent) override {
+        Q_UNUSED(pEvent);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        QLinearGradient fill(r.topLeft(), r.bottomLeft());
+        fill.setColorAt(0, blend(kContainer.lighter(118), m_accent, 0.10));
+        fill.setColorAt(1, blend(kContainer, m_accent, 0.04));
+        p.setPen(QPen(kBorderDark, 1));
+        p.setBrush(fill);
+        p.drawRoundedRect(r, 3, 3);
+        p.setPen(Qt::NoPen);
+        p.setBrush(m_accent);
+        p.drawRect(QRectF(r.left() + 3, r.top() + 1, r.width() - 6, 3));
+        // Rack screws.
+        for (const QPointF& at : {QPointF(r.left() + 9, r.top() + 13),
+                     QPointF(r.right() - 9, r.top() + 13),
+                     QPointF(r.left() + 9, r.bottom() - 9),
+                     QPointF(r.right() - 9, r.bottom() - 9)}) {
+            p.setPen(QPen(kBorderDark, 1));
+            p.setBrush(QColor(0x3a, 0x3a, 0x3d));
+            p.drawEllipse(at, 4, 4);
+            p.setPen(QPen(QColor(0x1a, 0x1a, 0x1c), 1.2));
+            p.drawLine(at + QPointF(-2.5, 0), at + QPointF(2.5, 0));
+        }
+    }
+
+  private:
+    QColor m_accent;
+};
+
+/// The unit's name on its faceplate.
+class RackNameplate : public QWidget {
+  public:
+    RackNameplate(const QString& name, const QColor& accent, QWidget* pParent)
+            : QWidget(pParent),
+              m_name(name),
+              m_accent(accent) {
+        setFixedSize(132, 58);
+    }
+
+  protected:
+    void paintEvent(QPaintEvent* pEvent) override {
+        Q_UNUSED(pEvent);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(kLabel);
+        p.setFont(styleFont(10, true));
+        p.drawText(QRectF(0, 4, width(), 16), Qt::AlignLeft | Qt::AlignVCenter, QObject::tr("SPATIAL"));
+        p.setPen(m_accent);
+        p.setFont(styleFont(24, true));
+        p.drawText(QRectF(0, 18, width(), 36), Qt::AlignLeft | Qt::AlignVCenter, m_name);
+    }
+
+  private:
+    QString m_name;
+    QColor m_accent;
+};
+
+/// A section's caption on the faceplate: its name with a rule either side.
+class RackCaption : public QWidget {
+  public:
+    RackCaption(const QString& text, const QColor& accent, QWidget* pParent)
+            : QWidget(pParent),
+              m_text(text),
+              m_accent(accent) {
+        setFixedHeight(18);
+    }
+
+  protected:
+    void paintEvent(QPaintEvent* pEvent) override {
+        Q_UNUSED(pEvent);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setFont(styleFont(10, true));
+        const double textWidth = QFontMetricsF(p.font()).horizontalAdvance(m_text) + 14;
+        const double left = (width() - textWidth) / 2;
+        const double y = height() / 2.0;
+        QColor rule = m_accent;
+        rule.setAlphaF(0.45);
+        p.setPen(QPen(rule, 1));
+        p.drawLine(QPointF(4, y), QPointF(left, y));
+        p.drawLine(QPointF(left + textWidth, y), QPointF(width() - 4, y));
+        p.setPen(m_accent);
+        p.drawText(rect(), Qt::AlignCenter, m_text);
+    }
+
+  private:
+    QString m_text;
+    QColor m_accent;
+};
+
+SpatialKnob* knob(const QString& group,
+        const char* key,
+        double min,
+        double max,
+        const QString& label,
+        const QColor& accent,
+        std::function<QString(double)> formatter = percent) {
+    auto* pKnob = new SpatialKnob(group, QString::fromLatin1(key), min, max, label);
+    pKnob->setAccent(accent);
+    pKnob->setFormatter(std::move(formatter));
+    return pKnob;
+}
+
+constexpr int kRackButtonHeight = 30;
+
+/// A knob over its small buttons (or an empty row, so knobs line up).
+QWidget* knobColumn(QWidget* pKnob, const QList<SpatialButton*>& buttons = {}) {
+    auto* pColumn = new QWidget;
+    auto* pLayout = new QVBoxLayout(pColumn);
+    pLayout->setContentsMargins(0, 0, 0, 0);
+    pLayout->setSpacing(4);
+    pKnob->setParent(pColumn);
+    pLayout->addWidget(pKnob, 1);
+    if (buttons.isEmpty()) {
+        pLayout->addSpacing(kRackButtonHeight);
+    } else {
+        auto* pRow = new QHBoxLayout();
+        pRow->setSpacing(2);
+        for (SpatialButton* pButton : buttons) {
+            pButton->setParent(pColumn);
+            pButton->setFixedHeight(kRackButtonHeight);
+            pButton->setFontSize(11);
+            pRow->addWidget(pButton);
+        }
+        pLayout->addLayout(pRow);
+    }
+    pColumn->setMinimumWidth(80);
+    return pColumn;
+}
+
+/// A captioned group of knob columns.
+QWidget* rackSection(const QString& title, const QList<QWidget*>& columns, const QColor& accent) {
+    auto* pSection = new QWidget;
+    // Wider sections stretch more, so every knob gets the same width.
+    pSection->setProperty("columns", static_cast<int>(columns.size()));
+    auto* pLayout = new QVBoxLayout(pSection);
+    pLayout->setContentsMargins(0, 0, 0, 0);
+    pLayout->setSpacing(2);
+    pLayout->addWidget(new RackCaption(title, accent, pSection));
+    auto* pRow = new QHBoxLayout();
+    pRow->setSpacing(2);
+    for (QWidget* pColumn : columns) {
+        pColumn->setParent(pSection);
+        pRow->addWidget(pColumn, 1);
+    }
+    pLayout->addLayout(pRow, 1);
+    return pSection;
+}
+
+/// A faceplate: the nameplate and its big buttons on the left (if named),
+/// then the sections side by side.
+RackFace* rackFace(const QString& name,
+        const QColor& accent,
+        const QList<SpatialButton*>& plateButtons,
+        const QList<QWidget*>& sections,
+        QWidget* pParent) {
+    auto* pFace = new RackFace(accent, pParent);
+    auto* pLayout = new QHBoxLayout(pFace);
+    pLayout->setContentsMargins(name.isEmpty() ? 14 : 22, 10, 14, 8);
+    pLayout->setSpacing(14);
+    if (!name.isEmpty()) {
+        auto* pPlate = new QVBoxLayout();
+        pPlate->setSpacing(6);
+        pPlate->addWidget(new RackNameplate(name, accent, pFace));
+        pPlate->addStretch(1);
+        for (SpatialButton* pButton : plateButtons) {
+            pButton->setParent(pFace);
+            pButton->setFixedSize(132, 40);
+            pPlate->addWidget(pButton);
+        }
+        pLayout->addLayout(pPlate);
+    }
+    for (QWidget* pSection : sections) {
+        pSection->setParent(pFace);
+        pLayout->addWidget(pSection, pSection->property("columns").toInt() > 0
+                        ? pSection->property("columns").toInt()
+                        : 1);
+    }
+    return pFace;
 }
 
 QList<QWidget*> shapeButtons(const QString& group, const QColor& accent) {
@@ -449,73 +637,84 @@ void SpatialAutopanPanel::poll() {
 SpatialDelayPanel::SpatialDelayPanel(QWidget* pParent)
         : QWidget(pParent) {
     const QString group = QStringLiteral("[SpatialDelay]");
+    const QColor accent = kDelay;
     m_pSync = std::make_unique<PollingControlProxy>(
             group, "sync", ControlFlag::AllowMissingOrInvalid);
+
+    // TIME: one knob, stepping through beat lengths when synced and in
+    // milliseconds when not.
+    auto* pBeats = knob(group, "beats", 1.0 / 16, 4, tr("TIME"), accent, beatLabel);
+    pBeats->setSteps({1.0 / 16, 1.0 / 8, 3.0 / 16, 1.0 / 4, 3.0 / 8, 1.0 / 2, 3.0 / 4, 1, 2, 4});
+    auto* pTimeMs = knob(group, "time_ms", 10, 4000, tr("TIME"), accent, milliseconds);
+    pTimeMs->setLogCurve(true);
+    m_pTime = new QStackedWidget;
+    m_pTime->addWidget(pBeats);
+    m_pTime->addWidget(pTimeMs);
+    QWidget* pTime = rackSection(tr("TIME"),
+            {knobColumn(m_pTime,
+                    {toggle(group, "sync", tr("SYNC"), accent),
+                            toggle(group, "triplet", QStringLiteral("T"), accent)})},
+            accent);
+
+    // PLACE: each echo sits on a point of the shape.
+    auto* pShape = knob(group, "shape", 0, mixxx::spatial::kShapeCount - 1, tr("SHAPE"), accent);
+    QList<double> shapes;
+    for (int i = 0; i < mixxx::spatial::kShapeCount; ++i) {
+        shapes.append(i);
+    }
+    pShape->setSteps(shapes);
+    pShape->setValuePainter([](QPainter& p, const QRectF& r, const QColor& c, double v) {
+        const double side = r.height();
+        spatialicons::paintShape(p,
+                QRectF(r.center().x() - side / 2, r.top(), side, side),
+                c,
+                static_cast<int>(std::lround(v)));
+    });
+    QWidget* pPlace = rackSection(tr("PLACE"),
+            {knobColumn(pShape, {toggle(group, "direction", tr("REV"), accent)}),
+                    knobColumn(knob(group, "size", 0, 1, tr("SIZE"), accent))},
+            accent);
+
+    // RHYTHM: polyrhythm against the shape, and the trance gate.
+    auto* pPoly = knob(group, "poly_beats", 1.0 / 4, 4, tr("POLY"), accent, beatLabel);
+    pPoly->setSteps({1.0 / 4, 1.0 / 2, 1, 2, 4});
+    auto* pGate = knob(group, "gate_beats", 1.0 / 32, 1.0 / 2, tr("GATE"), accent, beatLabel);
+    pGate->setSteps({1.0 / 32, 1.0 / 16, 1.0 / 8, 1.0 / 4, 1.0 / 2});
+    QWidget* pRhythm = rackSection(tr("RHYTHM"),
+            {knobColumn(pPoly,
+                     {toggle(group, "poly", tr("ON"), accent),
+                             toggle(group, "poly_triplet", QStringLiteral("T"), accent)}),
+                    knobColumn(pGate, {toggle(group, "gate", tr("ON"), accent)}),
+                    knobColumn(knob(group, "gate_duty", 0.05, 0.95, tr("DUTY"), accent)),
+                    knobColumn(knob(group, "gate_smooth", 0, 1, tr("SMOOTH"), accent))},
+            accent);
+
+    auto* pLowCut = knob(group, "lowcut", 20, 1000, tr("LOW CUT"), accent, hertz);
+    pLowCut->setLogCurve(true);
+    QWidget* pTone = rackSection(tr("TONE"),
+            {knobColumn(knob(group, "feedback", 0, 0.97, tr("FEEDBACK"), accent)),
+                    knobColumn(knob(group, "tone", 0, 1, tr("TONE"), accent, [](double v) {
+                        return hertz(1000.0 * std::pow(20.0, v));
+                    })),
+                    knobColumn(pLowCut)},
+            accent);
+    QWidget* pOutput = rackSection(tr("OUTPUT"),
+            {knobColumn(knob(group, "to_reverb", 0, 1, tr("TO REVERB"), accent)),
+                    knobColumn(knob(group, "level", 0, 1, tr("LEVEL"), accent))},
+            accent);
+
     auto* pLayout = new QVBoxLayout(this);
     pLayout->setContentsMargins(0, 0, 0, 0);
-    pLayout->setSpacing(6);
-
-    QList<QWidget*> time;
-    time.append(toggle(group, "sync", tr("SYNC"), kHotOrange));
-    for (double beats : {1.0 / 16, 1.0 / 8, 3.0 / 16, 1.0 / 4, 3.0 / 8, 1.0 / 2, 3.0 / 4, 1.0, 2.0, 4.0}) {
-        auto* pButton = select(group, "beats", beats, beatLabel(beats), kTeal);
-        m_beatButtons.append(pButton);
-        time.append(pButton);
-    }
-    time.append(toggle(group, "triplet", QStringLiteral("T"), kTeal));
-    m_pTimeMs = slider(group, "time_ms", 10, 4000, tr("TIME"), kTeal, milliseconds);
-    m_pTimeMs->setCurve(SpatialSlider::Curve::Log);
-    m_pTimeMs->setMinimumWidth(150);
-    time.append(m_pTimeMs);
-    pLayout->addWidget(row(tr("ECHO"), time, this));
-
-    // Each echo sits on a point of the shape: no wave between them.
-    QList<QWidget*> place = shapeButtons(group, kTeal);
-    place.append(toggle(group, "direction", tr("REVERSE"), kTeal));
-    auto* pSize = slider(group, "size", 0, 1, tr("SIZE"), kTeal);
-    pSize->setMinimumWidth(110);
-    place.append(pSize);
-    pLayout->addWidget(row(tr("PLACE"), place, this));
-
-    QList<QWidget*> rhythm;
-    rhythm.append(toggle(group, "poly", tr("POLY"), kHotOrange));
-    for (double beats : {1.0 / 4, 1.0 / 2, 1.0, 2.0, 4.0}) {
-        rhythm.append(select(group, "poly_beats", beats, beatLabel(beats), kTeal));
-    }
-    rhythm.append(toggle(group, "poly_triplet", QStringLiteral("T"), kTeal));
-    rhythm.append(toggle(group, "gate", tr("GATE"), kHotOrange));
-    for (double beats : {1.0 / 32, 1.0 / 16, 1.0 / 8, 1.0 / 4, 1.0 / 2}) {
-        rhythm.append(select(group, "gate_beats", beats, beatLabel(beats), kTeal));
-    }
-    auto* pDuty = slider(group, "gate_duty", 0.05, 0.95, tr("DUTY"), kTeal);
-    auto* pSmooth = slider(group, "gate_smooth", 0, 1, tr("SMOOTH"), kTeal);
-    pDuty->setMinimumWidth(100);
-    pSmooth->setMinimumWidth(100);
-    rhythm.append(pDuty);
-    rhythm.append(pSmooth);
-    pLayout->addWidget(row(tr("RHYTHM"), rhythm, this));
-
-    QList<QWidget*> tone;
-    tone.append(slider(group, "level", 0, 1, tr("LEVEL"), kTeal));
-    tone.append(slider(group, "feedback", 0, 0.97, tr("FEEDBACK"), kTeal));
-    tone.append(slider(group, "tone", 0, 1, tr("TONE"), kTeal, [](double v) {
-        return hertz(1000.0 * std::pow(20.0, v));
-    }));
-    auto* pLowCut = slider(group, "lowcut", 20, 1000, tr("LOW CUT"), kTeal, hertz);
-    pLowCut->setCurve(SpatialSlider::Curve::Log);
-    tone.append(pLowCut);
-    tone.append(slider(group, "to_reverb", 0, 1, tr("TO REVERB"), kTeal));
-    pLayout->addWidget(row(tr("TONE"), tone, this));
-    pLayout->addStretch(1);
+    pLayout->addWidget(rackFace(tr("DELAY"),
+            accent,
+            {toggle(group, "enabled", tr("ON"), accent)},
+            {pTime, pPlace, pRhythm, pTone, pOutput},
+            this));
     poll();
 }
 
 void SpatialDelayPanel::poll() {
-    const bool sync = m_pSync->get() > 0;
-    for (SpatialButton* pButton : std::as_const(m_beatButtons)) {
-        pButton->setControlEnabled(sync);
-    }
-    m_pTimeMs->setControlEnabled(!sync);
+    m_pTime->setCurrentIndex(m_pSync->get() > 0 ? 0 : 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -523,35 +722,43 @@ void SpatialDelayPanel::poll() {
 SpatialReverbPanel::SpatialReverbPanel(QWidget* pParent)
         : QWidget(pParent) {
     const QString group = QStringLiteral("[SpatialReverb]");
+    const QColor accent = kReverb;
+
+    auto* pPredelay = knob(group, "predelay_ms", 0, 500, tr("PRE-DELAY"), accent, milliseconds);
+    QWidget* pInput = rackSection(tr("INPUT"),
+            {knobColumn(knob(group, "direct", 0, 1, tr("DIRECT IN"), accent)),
+                    knobColumn(pPredelay)},
+            accent);
+    auto* pDecay = knob(group, "decay", 0.5, 30, tr("DECAY"), accent, seconds);
+    pDecay->setLogCurve(true);
+    QWidget* pSpace = rackSection(tr("SPACE"),
+            {knobColumn(pDecay),
+                    knobColumn(knob(group, "size", 0, 1, tr("SIZE"), accent)),
+                    knobColumn(knob(group, "diffusion", 0, 1, tr("DIFFUSION"), accent))},
+            accent);
+    auto* pLowCut = knob(group, "lowcut", 20, 1000, tr("LOW CUT"), accent, hertz);
+    pLowCut->setLogCurve(true);
+    QWidget* pColour = rackSection(tr("COLOUR"),
+            {knobColumn(knob(group, "damping", 0, 1, tr("DAMPING"), accent)),
+                    knobColumn(pLowCut),
+                    knobColumn(knob(group, "modulation", 0, 1, tr("MOD"), accent))},
+            accent);
+    QWidget* pCharacter = rackSection(tr("CHARACTER"),
+            {knobColumn(knob(group, "shimmer", 0, 1, tr("SHIMMER"), accent)),
+                    knobColumn(knob(group, "duck", 0, 1, tr("DUCK"), accent))},
+            accent);
+    QWidget* pOutput = rackSection(tr("OUTPUT"),
+            {knobColumn(knob(group, "level", 0, 1, tr("LEVEL"), accent))},
+            accent);
+
     auto* pLayout = new QVBoxLayout(this);
     pLayout->setContentsMargins(0, 0, 0, 0);
-    pLayout->setSpacing(6);
-
-    auto* pFreeze = toggle(group, "freeze", tr("FREEZE"), kHotOrange);
-    pFreeze->setMaximumWidth(160);
-    auto* pDirect = slider(group, "direct", 0, 1, tr("DIRECT IN (FROM THE SEND)"), kTeal);
-    pLayout->addWidget(row(tr("INPUT"), {pFreeze, pDirect}, this));
-
-    auto* pDecay = slider(group, "decay", 0.5, 30, tr("DECAY"), kTeal, seconds);
-    pDecay->setCurve(SpatialSlider::Curve::Log);
-    auto* pPredelay = slider(group, "predelay_ms", 0, 500, tr("PRE-DELAY"), kTeal, milliseconds);
-    pLayout->addWidget(row(tr("SPACE"),
-            {slider(group, "level", 0, 1, tr("LEVEL"), kTeal),
-                    pDecay,
-                    slider(group, "size", 0, 1, tr("SIZE"), kTeal),
-                    pPredelay,
-                    slider(group, "diffusion", 0, 1, tr("DIFFUSION"), kTeal)},
+    pLayout->addWidget(rackFace(tr("REVERB"),
+            accent,
+            {toggle(group, "enabled", tr("ON"), accent),
+                    toggle(group, "freeze", tr("FREEZE"), accent)},
+            {pInput, pSpace, pColour, pCharacter, pOutput},
             this));
-    auto* pLowCut = slider(group, "lowcut", 20, 1000, tr("LOW CUT"), kTeal, hertz);
-    pLowCut->setCurve(SpatialSlider::Curve::Log);
-    pLayout->addWidget(row(tr("COLOUR"),
-            {slider(group, "damping", 0, 1, tr("DAMPING"), kTeal),
-                    pLowCut,
-                    slider(group, "modulation", 0, 1, tr("MODULATION"), kTeal),
-                    slider(group, "shimmer", 0, 1, tr("SHIMMER"), kTeal),
-                    slider(group, "duck", 0, 1, tr("DUCK"), kTeal)},
-            this));
-    pLayout->addStretch(1);
 }
 
 // ---------------------------------------------------------------------------
@@ -562,72 +769,73 @@ SpatialFxPanel::SpatialFxPanel(
           m_pConfig(std::move(pConfig)) {
     auto* pLayout = new QVBoxLayout(this);
     pLayout->setContentsMargins(8, 8, 8, 8);
-    pLayout->setSpacing(6);
+    pLayout->setSpacing(8);
 
-    // One preset list for the whole unit: delay and reverb together.
-    m_pPresets = new SpatialPresetBar(pBank, QString(), this);
+    // Header: the unit selectors, each in its unit's colour, and the program
+    // display (one preset list for delay and reverb together).
+    auto* pHeader = new QHBoxLayout();
+    pHeader->setSpacing(4);
+    const QStringList names = {tr("DELAY"), tr("REVERB")};
+    const QList<QColor> colors = {kDelay, kReverb};
+    const QStringList groups = {QStringLiteral("[SpatialDelay]"), QStringLiteral("[SpatialReverb]")};
+    for (int i = 0; i < names.size(); ++i) {
+        auto* pTab = new SpatialActionButton(names[i], [this, i]() { showUnit(i); }, this);
+        pTab->setAccent(colors[i]);
+        pTab->setFixedWidth(150);
+        m_unitTabs.append(pTab);
+        pHeader->addWidget(pTab);
+        m_unitEnabled.append(std::make_shared<PollingControlProxy>(
+                groups[i], "enabled", ControlFlag::AllowMissingOrInvalid));
+    }
+    pHeader->addSpacing(16);
+    m_pPresets = new SpatialPresetBar(pBank, QString(), this, SpatialPresetBar::Style::Display);
     m_pPresets->setHooks(spatialpresets::centreFxMacros, spatialpresets::bakeFxMacros);
-    pLayout->addWidget(m_pPresets);
+    pHeader->addWidget(m_pPresets, 1);
+    pLayout->addLayout(pHeader);
 
-    // Sub-tabs, each with its unit's on/off beside it.
-    auto* pTabs = new QHBoxLayout();
-    pTabs->setSpacing(4);
-    auto* pLabel = new SpatialLabel(tr("UNIT"), this);
-    pLabel->setFixedWidth(64);
-    pTabs->addWidget(pLabel);
+    // The selected unit's faceplate, beside the shared mix.
+    auto* pRack = new QHBoxLayout();
+    pRack->setSpacing(8);
     m_pContent = new QStackedWidget(this);
     m_pDelay = new SpatialDelayPanel(m_pContent);
     m_pReverb = new SpatialReverbPanel(m_pContent);
     m_pContent->addWidget(m_pDelay);
     m_pContent->addWidget(m_pReverb);
-    const QStringList names = {tr("DELAY"), tr("REVERB")};
-    const QStringList groups = {QStringLiteral("[SpatialDelay]"), QStringLiteral("[SpatialReverb]")};
-    for (int i = 0; i < names.size(); ++i) {
-        auto* pTab = new SpatialActionButton(names[i], [this, i]() { showUnit(i); }, this);
-        pTab->setAccent(kTeal);
-        m_unitTabs.append(pTab);
-        pTabs->addWidget(pTab, 3);
-        // Green like LateNight's effect-enable buttons, apart from the tab.
-        auto* pOn = toggle(groups[i], "enabled", tr("%1 ON").arg(names[i]), kGreen);
-        pTabs->addWidget(pOn, 1);
-        if (i == 0) {
-            pTabs->addSpacing(16);
-        }
-    }
-    pLayout->addLayout(pTabs);
+    pRack->addWidget(m_pContent, 1);
 
-    // The unit's mix, as on a Mixxx effect unit.
     const QString fx = QStringLiteral("[SpatialFX]");
-    auto* pMixRow = new QHBoxLayout();
-    pMixRow->setSpacing(4);
-    auto* pMixLabel = new SpatialLabel(tr("MIX"), this);
-    pMixLabel->setFixedWidth(64);
-    pMixRow->addWidget(pMixLabel);
-    auto* pMix = slider(fx, "mix", 0, 1, tr("DRY / WET"), kTeal);
-    pMix->setParent(this);
-    pMixRow->addWidget(pMix, 6);
-    auto* pDryWet = select(fx, "mix_mode", 0, tr("D/W"), kTeal);
-    auto* pDryPlusWet = select(fx, "mix_mode", 1, tr("D+W"), kTeal);
-    for (SpatialButton* pButton : {pDryWet, pDryPlusWet}) {
-        pButton->setParent(this);
-        pMixRow->addWidget(pButton, 1);
-    }
-    pLayout->addLayout(pMixRow);
-    pLayout->addWidget(m_pContent, 1);
-    pLayout->addWidget(routingNote(this));
+    auto* pMix = knob(fx, "mix", 0, 1, tr("DRY / WET"), kRackMaster);
+    QWidget* pMixSection = rackSection(tr("MIX"),
+            {knobColumn(pMix,
+                    {select(fx, "mix_mode", 0, tr("D/W"), kRackMaster),
+                            select(fx, "mix_mode", 1, tr("D+W"), kRackMaster)})},
+            kRackMaster);
+    auto* pMaster = rackFace(QString(), kRackMaster, {}, {pMixSection}, this);
+    pMaster->setFixedWidth(150);
+    pRack->addWidget(pMaster);
+    pLayout->addLayout(pRack, 1);
     showUnit(m_pConfig->getValue(ConfigKey("[SpatialWindow]", "fx_unit"), 0));
 }
 
 void SpatialFxPanel::showUnit(int index) {
     index = std::clamp(index, 0, m_pContent->count() - 1);
+    m_unit = index;
     m_pContent->setCurrentIndex(index);
     for (int i = 0; i < m_unitTabs.size(); ++i) {
         m_unitTabs[i]->setActive(i == index);
     }
+    // The program display takes the colour of the unit on show.
+    m_pPresets->setAccent(index == 0 ? kDelay : kReverb);
     m_pConfig->setValue(ConfigKey("[SpatialWindow]", "fx_unit"), index);
 }
 
 void SpatialFxPanel::poll() {
     m_pPresets->poll();
     m_pDelay->poll();
+    // Each selector shows whether its unit is on, whichever is on show.
+    static const QString kNames[] = {tr("DELAY"), tr("REVERB")};
+    for (int i = 0; i < m_unitTabs.size(); ++i) {
+        const bool on = m_unitEnabled[i]->get() > 0;
+        m_unitTabs[i]->setText(on ? tr("%1 · ON").arg(kNames[i]) : kNames[i]);
+    }
 }

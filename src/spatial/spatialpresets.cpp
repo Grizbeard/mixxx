@@ -548,13 +548,111 @@ void SpatialPresetPopup::paintEvent(QPaintEvent* pEvent) {
 
 // ---------------------------------------------------------------------------
 
-SpatialPresetBar::SpatialPresetBar(SpatialPresetBank* pBank, const QString& group, QWidget* pParent)
+/// A rack unit's program display: the preset's name on an LCD, with whether
+/// it is a factory or user preset and its number; tap it for the list.
+class SpatialPresetDisplay : public SpatialTouchWidget {
+  public:
+    SpatialPresetDisplay(std::function<void()> tap, QWidget* pParent)
+            : SpatialTouchWidget(pParent),
+              m_tap(std::move(tap)),
+              m_accent(kTeal) {
+        setMinimumHeight(44);
+    }
+    void setAccent(const QColor& accent) {
+        m_accent = accent;
+        update();
+    }
+    void show(const QString& name, const QString& detail, bool edited) {
+        if (name != m_name || detail != m_detail || edited != m_edited) {
+            m_name = name;
+            m_detail = detail;
+            m_edited = edited;
+            update();
+        }
+    }
+    QSize sizeHint() const override {
+        return {420, 44};
+    }
+
+  protected:
+    void paintEvent(QPaintEvent* pEvent) override {
+        Q_UNUSED(pEvent);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
+        // A dark LCD glass with a faint tint of the unit's colour.
+        QColor glass = m_accent;
+        glass.setHsv(glass.hue(), std::min(255, glass.saturation()), 26);
+        p.setPen(QPen(m_pressed ? m_accent : kBorderDark, 1));
+        p.setBrush(glass);
+        p.drawRoundedRect(r, 3, 3);
+        QColor ink = m_accent.lighter(m_edited ? 100 : 135);
+        if (m_edited) {
+            ink.setAlphaF(0.75);
+        }
+        p.setPen(ink);
+        p.setFont(styleFont(17, true));
+        const QRectF text = r.adjusted(14, 0, -14, 0);
+        p.drawText(text, Qt::AlignLeft | Qt::AlignVCenter, m_name + (m_edited ? QStringLiteral(" *") : QString()));
+        QColor dim = m_accent;
+        dim.setAlphaF(0.7);
+        p.setPen(dim);
+        p.setFont(styleFont(11, true));
+        p.drawText(text, Qt::AlignRight | Qt::AlignVCenter, m_detail);
+    }
+    void pointerPressed(QPointF position) override {
+        Q_UNUSED(position);
+        update();
+    }
+    void pointerMoved(QPointF position) override {
+        Q_UNUSED(position);
+    }
+    void pointerReleased(QPointF position) override {
+        update();
+        if (rect().contains(position.toPoint()) && m_tap) {
+            m_tap();
+        }
+    }
+
+  private:
+    std::function<void()> m_tap;
+    QColor m_accent;
+    QString m_name;
+    QString m_detail;
+    bool m_edited = false;
+};
+
+SpatialPresetBar::SpatialPresetBar(
+        SpatialPresetBank* pBank, const QString& group, QWidget* pParent, Style style)
         : QWidget(pParent),
           m_pBank(pBank),
-          m_group(group) {
+          m_group(group),
+          m_style(style) {
     auto* pLayout = new QHBoxLayout(this);
     pLayout->setContentsMargins(0, 0, 0, 0);
     pLayout->setSpacing(4);
+    if (m_style == Style::Display) {
+        auto* pPrevious = new SpatialActionButton(tr("PREV"), [this]() { step(-1); }, this);
+        m_pDisplay = new SpatialPresetDisplay([this]() {
+            SpatialPresetPopup::open(m_pBank, m_group, m_afterLoad, kTeal, m_pDisplay);
+        }, this);
+        auto* pNext = new SpatialActionButton(tr("NEXT"), [this]() { step(1); }, this);
+        pPrevious->setFixedWidth(76);
+        pNext->setFixedWidth(76);
+        auto* pSave = new SpatialActionButton(tr("SAVE"), [this]() { slotSave(); }, this);
+        m_pDelete = new SpatialActionButton(tr("DELETE"), [this]() { slotDelete(); }, this);
+        pSave->setFixedWidth(90);
+        m_pDelete->setFixedWidth(90);
+        pLayout->addWidget(pPrevious);
+        pLayout->addWidget(m_pDisplay, 1);
+        pLayout->addWidget(pNext);
+        pLayout->addSpacing(8);
+        pLayout->addWidget(pSave);
+        pLayout->addWidget(m_pDelete);
+        connect(m_pBank, &SpatialPresetBank::changed, this, &SpatialPresetBar::slotRebuild);
+        slotRebuild();
+        return;
+    }
     auto* pLabel = new SpatialLabel(tr("PRESET"), this);
     pLabel->setFixedWidth(64);
     pLayout->addWidget(pLabel);
@@ -587,7 +685,62 @@ SpatialPresetBar::SpatialPresetBar(SpatialPresetBank* pBank, const QString& grou
     slotRebuild();
 }
 
+void SpatialPresetBar::setAccent(const QColor& accent) {
+    if (m_pDisplay) {
+        m_pDisplay->setAccent(accent);
+    }
+}
+
+void SpatialPresetBar::step(int direction) {
+    const int count = static_cast<int>(m_pBank->presets().size());
+    if (count == 0) {
+        return;
+    }
+    int index = m_pBank->indexOf(m_selected);
+    if (index < 0) {
+        index = direction > 0 ? -1 : 0;
+    }
+    index = ((index + direction) % count + count) % count;
+    m_pBank->apply(index, m_group);
+    if (m_afterLoad) {
+        m_afterLoad();
+    }
+    m_selected = m_pBank->presets()[index].name;
+    m_pollCount = 0;
+    poll();
+}
+
+void SpatialPresetBar::pollDisplay() {
+    const auto& presets = m_pBank->presets();
+    int lit = -1;
+    for (int i = 0; i < presets.size(); ++i) {
+        if (m_pBank->matches(i, m_group) && (lit < 0 || presets[i].name == m_selected)) {
+            lit = i;
+        }
+    }
+    const auto detail = [&](int i) {
+        return QStringLiteral("%1   %2 / %3")
+                .arg(presets[i].factory ? tr("FACTORY") : tr("USER"))
+                .arg(i + 1, 2, 10, QLatin1Char('0'))
+                .arg(presets.size(), 2, 10, QLatin1Char('0'));
+    };
+    if (lit >= 0) {
+        m_selected = presets[lit].name;
+        m_pDisplay->show(m_selected, detail(lit), false);
+    } else if (m_pBank->indexOf(m_selected) >= 0) {
+        m_pDisplay->show(m_selected, tr("EDITED"), true);
+    } else {
+        // Settings that match no preset.
+        m_pDisplay->show(tr("CUSTOM"), tr("NOT SAVED"), false);
+    }
+}
+
 void SpatialPresetBar::slotRebuild() {
+    if (m_style == Style::Display) {
+        m_pollCount = 0;
+        poll();
+        return;
+    }
     for (SpatialActionButton* pButton : std::as_const(m_buttons)) {
         delete pButton;
     }
@@ -621,6 +774,10 @@ void SpatialPresetBar::slotRebuild() {
 void SpatialPresetBar::poll() {
     // Ten times a second is plenty for lighting the matching preset.
     if (m_pollCount++ % 6 != 0) {
+        return;
+    }
+    if (m_style == Style::Display) {
+        pollDisplay();
         return;
     }
     QString lit;

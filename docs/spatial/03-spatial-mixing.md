@@ -194,7 +194,12 @@ stem dry ──► × (D/W: 1 − MIX, D+W: 1) ──► speakers
   - Double-tap a dot to toggle Front.
   - Every finger drags its own dot or fader, so several can move at once.
 - **Deck strips:** volume, pan, width, spread, AUTO with A / B, offset, FX and FRONT, and ALL FRONT per deck.
-- **SPATIAL FX tab:** presets, the DELAY and REVERB sub-tabs with their on buttons, and the MIX fader with **D/W** and **D+W**.
+- **SPATIAL FX tab:** laid out like a rackmount effects unit.
+  - **Header:** DELAY and REVERB selectors (each shows `· ON` while its unit is on, whichever is on show), and the program display: the current preset's name, FACTORY or USER and its number, or CUSTOM when the settings match no preset. PREV / NEXT step through the presets; tap the display for the full list; SAVE and DELETE beside it.
+  - **Faceplates:** the delay in **cyan**, the reverb in **violet**, so it is always clear which one is showing. Every setting is a knob, grouped in captioned sections, with small buttons under a knob only for switches:
+    - Delay: TIME (beats when SYNC is on, milliseconds when off; SYNC and T under it), PLACE (SHAPE with REV, SIZE), RHYTHM (POLY with ON and T, GATE with ON, DUTY, SMOOTH), TONE (FEEDBACK, TONE, LOW CUT), OUTPUT (TO REVERB, LEVEL); ON on the nameplate.
+    - Reverb: INPUT (DIRECT IN, PRE-DELAY), SPACE (DECAY, SIZE, DIFFUSION), COLOUR (DAMPING, LOW CUT, MOD), CHARACTER (SHIMMER, DUCK), OUTPUT (LEVEL); ON and FREEZE on the nameplate.
+  - **MIX:** a fixed section on the right with the DRY / WET knob and **D/W** / **D+W**.
   - Faders are relative, so touching never makes them jump.
   - Double-tap a fader to reset it.
 - **Tabs:** Auto-pan A, Auto-pan B, Spatial Delay, Spatial Reverb.
