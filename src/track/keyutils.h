@@ -138,6 +138,10 @@ class KeyUtils {
 
     static QVariant keyFromKeyTextAndIdFields(
             const QVariant& keyTextField, const QVariant& keyIdField);
+    /// The key a library row names: its key id, or without one, as in a
+    /// Serato or Rekordbox library, whatever its key text reads as.
+    static mixxx::track::io::key::ChromaticKey chromaticKeyFromKeyTextAndIdFields(
+            const QVariant& keyTextField, const QVariant& keyIdField);
     static QString keyFromKeyTextAndIdValues(const QString& keyText,
             const mixxx::track::io::key::ChromaticKey& key);
 

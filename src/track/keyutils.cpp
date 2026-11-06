@@ -857,6 +857,23 @@ QVariant KeyUtils::keyFromKeyTextAndIdFields(
 }
 
 // static
+mixxx::track::io::key::ChromaticKey KeyUtils::chromaticKeyFromKeyTextAndIdFields(
+        const QVariant& keyTextField, const QVariant& keyIdField) {
+    if (keyIdField.isNull()) {
+        if (keyTextField.isNull()) {
+            return mixxx::track::io::key::INVALID;
+        }
+        return guessKeyFromText(keyTextField.toString());
+    }
+    bool ok;
+    const auto keyId = keyIdField.toInt(&ok);
+    if (!ok) {
+        return mixxx::track::io::key::INVALID;
+    }
+    return keyFromNumericValue(keyId);
+}
+
+// static
 QString KeyUtils::keyFromKeyTextAndIdValues(const QString& keyText, const ChromaticKey& keyId) {
     return keyId == mixxx::track::io::key::INVALID ? keyTextInUserNotation(keyText)
                                                    : KeyUtils::keyToString(keyId);

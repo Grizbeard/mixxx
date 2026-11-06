@@ -929,18 +929,11 @@ QVariant BaseTrackTableModel::roleValue(
             if (!s_keyColorsEnabled) {
                 return QVariant();
             }
-            const QVariant keyCodeValue = rawSiblingValue(
-                    index,
-                    ColumnCache::COLUMN_LIBRARYTABLE_KEY_ID);
-            if (keyCodeValue.isNull()) {
-                return QVariant();
-            }
-            bool ok;
-            const auto keyCode = keyCodeValue.toInt(&ok);
-            VERIFY_OR_DEBUG_ASSERT(ok) {
-                return QVariant();
-            }
-            const auto key = KeyUtils::keyFromNumericValue(keyCode);
+            // A row without a key id, as in a Serato or Rekordbox library,
+            // is coloured by the key its text names, as it is shown.
+            const auto key = KeyUtils::chromaticKeyFromKeyTextAndIdFields(
+                    rawSiblingValue(index, ColumnCache::COLUMN_LIBRARYTABLE_KEY),
+                    rawSiblingValue(index, ColumnCache::COLUMN_LIBRARYTABLE_KEY_ID));
             if (key == mixxx::track::io::key::INVALID || !s_keyColorPalette.has_value()) {
                 return QVariant();
             }
