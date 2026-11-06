@@ -9,6 +9,7 @@
 #include <QtDebug>
 #include <QtEndian>
 #include <algorithm>
+#include <cmath>
 
 #include "library/dao/trackschema.h"
 #include "library/library.h"
@@ -24,6 +25,28 @@
 #include "util/db/dbconnectionpooler.h"
 #include "widget/wlibrary.h"
 #include "widget/wlibrarytextbrowser.h"
+
+std::optional<double> seratoTrackLengthInSeconds(const QString& text) {
+    // Minutes and seconds, or hours, minutes and seconds. Only the seconds
+    // have a fraction.
+    const QStringList parts = text.trimmed().split(QLatin1Char(':'));
+    if (parts.size() > 3) {
+        return std::nullopt;
+    }
+    double seconds = 0;
+    for (int i = 0; i < parts.size(); ++i) {
+        bool ok;
+        const double value = parts.at(i).toDouble(&ok);
+        if (!ok || !std::isfinite(value) || value < 0) {
+            return std::nullopt;
+        }
+        if (i < parts.size() - 1 && value != std::floor(value)) {
+            return std::nullopt;
+        }
+        seconds = seconds * 60 + value;
+    }
+    return seconds;
+}
 
 namespace {
 
@@ -73,7 +96,7 @@ struct serato_track_t {
     QString grouping;
     QString label;
     int year = -1;
-    int duration = 0;
+    std::optional<double> durationInSeconds;
     QString bitrate;
     QString samplerate;
     double bpm = -1.0;
@@ -191,14 +214,10 @@ inline bool parseTrack(serato_track_t* track, QIODevice* buffer) {
         case FieldId::Genre:
             track->genre = utf16beToQString(data, fieldSize);
             break;
-        case FieldId::Length: {
-            bool ok;
-            int duration = utf16beToQString(data, fieldSize).toInt(&ok);
-            if (ok) {
-                track->duration = duration;
-            }
+        case FieldId::Length:
+            track->durationInSeconds =
+                    seratoTrackLengthInSeconds(utf16beToQString(data, fieldSize));
             break;
-        }
         case FieldId::Bitrate:
             track->bitrate = utf16beToQString(data, fieldSize);
             break;
@@ -621,7 +640,11 @@ SeratoDatabaseParseResult parseDatabase(mixxx::DbConnectionPoolPtr dbConnectionP
                 query.bindValue(":comment", track.comment);
                 query.bindValue(":grouping", track.grouping);
                 query.bindValue(":year", track.year);
-                query.bindValue(":duration", track.duration);
+                // A length that can't be read is left unknown rather than
+                // shown as 00:00.
+                query.bindValue(":duration",
+                        track.durationInSeconds ? QVariant(*track.durationInSeconds)
+                                                : QVariant());
                 query.bindValue(":bitrate", track.bitrate);
                 query.bindValue(":samplerate", track.samplerate);
                 query.bindValue(":bpm", track.bpm);

@@ -13,6 +13,7 @@
 
 #include <QFuture>
 #include <QFutureWatcher>
+#include <optional>
 
 #include "library/baseexternallibraryfeature.h"
 #include "util/parented_ptr.h"
@@ -34,6 +35,11 @@ struct SeratoDatabaseParseResult {
     /// same reason findSeratoDatabases() returns them this way.
     QList<TreeItem*> crateItems;
 };
+
+/// Reads a track length as Serato's database stores it (tlen): text in
+/// minutes and seconds such as "05:16.81", with hours in front for long
+/// tracks. Returns the length in seconds, or nothing if the text is not one.
+std::optional<double> seratoTrackLengthInSeconds(const QString& text);
 
 class SeratoFeature : public BaseExternalLibraryFeature {
     Q_OBJECT
