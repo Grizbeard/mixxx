@@ -804,6 +804,22 @@ int KeyUtils::keyToCircleOfFifthsOrder(mixxx::track::io::key::ChromaticKey key,
     }
 }
 
+namespace {
+
+/// Key text with no key id behind it, such as a Serato or Rekordbox library's,
+/// in the user's notation when it can be read as a key: those libraries mix
+/// "Am" with "8A", depending on what wrote them. Text that is not a key is
+/// left as it is.
+QString keyTextInUserNotation(const QString& keyText) {
+    const auto key = KeyUtils::guessKeyFromText(keyText);
+    if (key == mixxx::track::io::key::INVALID) {
+        return keyText;
+    }
+    return KeyUtils::keyToString(key);
+}
+
+} // namespace
+
 // static
 QVariant KeyUtils::keyFromKeyTextAndIdFields(
         const QVariant& keyTextField, const QVariant& keyIdField) {
@@ -816,8 +832,12 @@ QVariant KeyUtils::keyFromKeyTextAndIdFields(
     // currently stored in the DB) then lookup the key and render it
     // using the user's selected notation.
     if (keyIdField.isNull()) {
-        // Otherwise, just use the KEY column value as is
-        return keyTextField;
+        // Otherwise, use the KEY column value, in the user's notation if it
+        // is a key
+        if (keyTextField.isNull()) {
+            return keyTextField;
+        }
+        return QVariant{keyTextInUserNotation(keyTextField.toString())};
     }
     // Convert or clear invalid values
     VERIFY_OR_DEBUG_ASSERT(keyIdField.canConvert<int>()) {
@@ -838,5 +858,6 @@ QVariant KeyUtils::keyFromKeyTextAndIdFields(
 
 // static
 QString KeyUtils::keyFromKeyTextAndIdValues(const QString& keyText, const ChromaticKey& keyId) {
-    return keyId == mixxx::track::io::key::INVALID ? keyText : KeyUtils::keyToString(keyId);
+    return keyId == mixxx::track::io::key::INVALID ? keyTextInUserNotation(keyText)
+                                                   : KeyUtils::keyToString(keyId);
 }

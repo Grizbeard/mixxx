@@ -46,6 +46,28 @@ TEST_F(KeyUtilsTest, LancelotNotation) {
             KeyUtils::guessKeyFromText("\t10AA  "));
 }
 
+TEST_F(KeyUtilsTest, KeyTextWithoutIdFollowsTheNotation) {
+    // A Serato library mixes notations; with no key id, each is shown as the
+    // key it names, in the user's notation.
+    const QString aMinor = KeyUtils::keyToString(mixxx::track::io::key::A_MINOR);
+    for (const char* text : {"Am", "8A", "1m"}) {
+        EXPECT_EQ(aMinor,
+                KeyUtils::keyFromKeyTextAndIdFields(QVariant(QString(text)), QVariant())
+                        .toString())
+                << text;
+        EXPECT_EQ(aMinor,
+                KeyUtils::keyFromKeyTextAndIdValues(
+                        QString(text), mixxx::track::io::key::INVALID))
+                << text;
+    }
+    // Text that is not a key, and no key at all, stay as they are.
+    EXPECT_EQ(QStringLiteral("not a key"),
+            KeyUtils::keyFromKeyTextAndIdFields(
+                    QVariant(QStringLiteral("not a key")), QVariant())
+                    .toString());
+    EXPECT_TRUE(KeyUtils::keyFromKeyTextAndIdFields(QVariant(), QVariant()).isNull());
+}
+
 TEST_F(KeyUtilsTest, KeyNameNotation) {
     // Invalid letter
     // (actually valid in traditional German notation where B is H and Bb is B -
