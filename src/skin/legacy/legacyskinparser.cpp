@@ -63,6 +63,7 @@
 #include "widget/wnumberdb.h"
 #include "widget/wnumberpos.h"
 #include "widget/wnumberrate.h"
+#include "widget/wonscreenkeyboard.h"
 #include "widget/woverview.h"
 #include "widget/wpixmapstore.h"
 #include "widget/wplaybutton.h"
@@ -606,6 +607,8 @@ QList<QWidget*> LegacySkinParser::parseNode(const QDomElement& node) {
         result = wrapWidget(parseCoverArt(node));
     } else if (nodeName == "SearchBox") {
         result = wrapWidget(parseSearchBox(node));
+    } else if (nodeName == "OnScreenKeyboard") {
+        result = wrapWidget(parseOnScreenKeyboard(node));
     } else if (nodeName == "WidgetGroup") {
         result = wrapWidget(parseWidgetGroup(node));
     } else if (nodeName == "TrackWidgetGroup") {
@@ -1573,6 +1576,12 @@ QWidget* LegacySkinParser::parseSearchBox(const QDomElement& node) {
     m_pLibrary->bindSearchboxWidget(pLineEditSearch);
 
     return pLineEditSearch;
+}
+
+QWidget* LegacySkinParser::parseOnScreenKeyboard(const QDomElement& node) {
+    WOnScreenKeyboard* pKeyboard = new WOnScreenKeyboard(m_pParent);
+    commonWidgetSetup(node, pKeyboard);
+    return pKeyboard;
 }
 
 QWidget* LegacySkinParser::parseCoverArt(const QDomElement& node) {
