@@ -113,6 +113,17 @@ class ControllerScriptInterfaceLegacy : public QObject {
                     targetCharset,
             const QString& value);
 
+    /// Cover art of the track loaded in `group` as a square PNG of `size`
+    /// pixels, for controllers with artwork displays. The art is scaled to
+    /// fill the square (cropping the longer side), rotated by `rotation`
+    /// degrees, and with `roundMask` everything outside a centred circle
+    /// (radius size / 2 - 4) is black, as on round jog wheel displays.
+    /// Returns an empty ArrayBuffer if there is no track or no cover art.
+    Q_INVOKABLE QByteArray getCoverArtPng(const QString& group,
+            int size,
+            int rotation = 0,
+            bool roundMask = false);
+
     bool removeScriptConnection(const ScriptConnection& conn);
     /// Execute a ScriptConnection's JS callback
     void triggerScriptConnection(const ScriptConnection& conn);

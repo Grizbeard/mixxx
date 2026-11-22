@@ -1,5 +1,9 @@
 #include "controllerscriptinterfacelegacy.h"
 
+#include <QBuffer>
+#include <QImage>
+#include <QPainter>
+#include <QPainterPath>
 #include <QStringEncoder>
 #include <gsl/pointers>
 
@@ -8,7 +12,10 @@
 #include "control/controlpotmeter.h"
 #include "controllers/scripting/legacy/controllerscriptenginelegacy.h"
 #include "controllers/scripting/legacy/scriptconnectionjsproxy.h"
+#include "library/coverart.h"
+#include "mixer/playerinfo.h"
 #include "mixer/playermanager.h"
+#include "track/track.h"
 #include "moc_controllerscriptinterfacelegacy.cpp"
 #include "util/cmdlineargs.h"
 #include "util/fpclassify.h"
@@ -1163,4 +1170,59 @@ QByteArray ControllerScriptInterfaceLegacy::convertCharsetInternal(
         return QByteArray();
     }
     return fromUtf16(value);
+}
+
+QByteArray ControllerScriptInterfaceLegacy::getCoverArtPng(
+        const QString& group, int size, int rotation, bool roundMask) {
+    if (size <= 0 || size > 1024) {
+        m_pScriptEngineLegacy->logOrThrowError(
+                QStringLiteral("getCoverArtPng: size must be 1 to 1024 pixels"));
+        return QByteArray();
+    }
+    const TrackPointer pTrack = PlayerInfo::instance().getTrackInfo(group);
+    if (!pTrack) {
+        return QByteArray();
+    }
+    const CoverInfo::LoadedImage cover = pTrack->getCoverInfoWithLocation().loadImage(pTrack);
+    if (cover.image.isNull()) {
+        return QByteArray();
+    }
+
+    QImage image(size, size, QImage::Format_RGB32);
+    image.fill(Qt::black);
+    {
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.translate(size / 2.0, size / 2.0);
+        painter.rotate(rotation);
+        painter.translate(-size / 2.0, -size / 2.0);
+        // Fill the square, cropping the longer side
+        const QImage scaled = cover.image.scaled(size,
+                size,
+                Qt::KeepAspectRatioByExpanding,
+                Qt::SmoothTransformation);
+        painter.drawImage(QPoint(0, 0),
+                scaled,
+                QRect((scaled.width() - size) / 2,
+                        (scaled.height() - size) / 2,
+                        size,
+                        size));
+        if (roundMask) {
+            painter.resetTransform();
+            QPainterPath outside;
+            outside.addRect(0, 0, size, size);
+            const double radius = size / 2.0 - 4;
+            outside.addEllipse(QPointF(size / 2.0, size / 2.0), radius, radius);
+            painter.fillPath(outside, Qt::black); // odd-even fill: outside the circle only
+        }
+    }
+
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    if (!image.save(&buffer, "PNG")) {
+        return QByteArray();
+    }
+    return png;
 }
