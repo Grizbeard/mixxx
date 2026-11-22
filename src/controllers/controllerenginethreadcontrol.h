@@ -1,8 +1,11 @@
 #pragma once
 
+#include <QList>
 #include <QMutex>
 #include <QObject>
 #include <QWaitCondition>
+#include <functional>
+#include <memory>
 
 /// @brief A ControllerEngineThreadControl can be used to orchestrate thread
 /// pausing on a ControllerScriptEngineBase. Pausing is required by the
@@ -24,6 +27,17 @@ class ControllerEngineThreadControl : public QObject {
     bool pause();
     void resume();
 
+  public:
+    // Like pause(), but the engine thread first runs `task`, then stays paused
+    // until resume(). For work that must happen on the thread that owns the
+    // QML items, such as QQuickRenderControl::polishItems(): polishing can
+    // create items (ListView delegates, Loaders), which must belong to the
+    // QML engine's thread. Must be called from a different thread. Returns
+    // false, and the task does not run, if pausing is disabled or times out.
+    bool pauseAndRun(std::function<void()> task);
+
+  public slots:
+
     // Change whether or not it is possible to pause the thread. Should be
     // called from the same thread as ControllerEngineThreadControl.
     void setCanPause(bool canPause);
@@ -36,6 +50,13 @@ class ControllerEngineThreadControl : public QObject {
     void pauseRequested();
 
   private:
+    struct Task {
+        std::function<void()> function;
+        bool running{false};
+        bool done{false};
+    };
+
+    QList<std::shared_ptr<Task>> m_tasks; // waiting to run on the engine thread
     QWaitCondition m_isPausedCondition;
     QMutex m_pauseMutex;
     int m_pauseCount{0};

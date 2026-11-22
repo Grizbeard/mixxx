@@ -63,6 +63,13 @@ class ControllerScriptEngineLegacy : public ControllerScriptEngineBase {
         m_resourcePath = resourcePath;
     }
 
+    /// Delivers an input event (mouse, touch) to a screen's QML scene, as if
+    /// the screen were a window under the pointer. For controllers with a
+    /// touchscreen. Call on this engine's thread, which owns the scene's
+    /// items (the render thread only uses them while this thread is paused).
+    /// Returns whether the scene accepted the event.
+    bool deliverScreenInputEvent(const QString& screenIdentifier, QEvent* pEvent);
+
   private slots:
     void handleScreenFrame(
             const LegacyControllerMapping::ScreenInfo& screeninfo,

@@ -22,6 +22,7 @@
 #include "qml/qmlmixxxcontrollerscreen.h"
 #include "util/assert.h"
 #include "util/cmdlineargs.h"
+#include "util/thread_affinity.h"
 
 using Clock = std::chrono::steady_clock;
 #endif
@@ -497,6 +498,20 @@ bool ControllerScriptEngineLegacy::bindSceneToScreen(
             this,
             &ControllerScriptEngineLegacy::shutdown);
     return true;
+}
+
+bool ControllerScriptEngineLegacy::deliverScreenInputEvent(
+        const QString& screenIdentifier, QEvent* pEvent) {
+    // The scene's items belong to this thread (they were created by this
+    // engine); the render thread only touches them during polish and sync,
+    // while it holds this thread paused. Delivering here is therefore like
+    // delivering input on a normal window's GUI thread.
+    DEBUG_ASSERT_THIS_QOBJECT_THREAD_AFFINITY();
+    const auto pScreen = m_renderingScreens.value(screenIdentifier);
+    if (!pScreen || !pScreen->quickWindow()) {
+        return false;
+    }
+    return QCoreApplication::sendEvent(pScreen->quickWindow(), pEvent) && pEvent->isAccepted();
 }
 
 void ControllerScriptEngineLegacy::handleScreenFrame(

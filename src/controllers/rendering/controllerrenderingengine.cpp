@@ -317,15 +317,28 @@ void ControllerRenderingEngine::renderFrame() {
         }
     }
 
+    // Polishing (layout) must run on the thread that owns the QML items, the
+    // engine thread: it can create items, e.g. ListView delegates, and items
+    // created here would belong to the wrong thread (Qt aborts with "Illegal
+    // attempt to connect to ... in a different thread than the QML engine").
+    // pauseAndRun() polishes on the engine thread and leaves it paused for the
+    // sync below. If pausing is disabled (start-up, shut-down), polish here as
+    // before.
+    bool polished = false;
     if (m_pEngineThreadControl) {
-        if (!m_pEngineThreadControl->pause()) {
+        polished = m_pEngineThreadControl->pauseAndRun([this]() {
+            m_renderControl->polishItems();
+        });
+        if (!polished && !m_pEngineThreadControl->pause()) {
             kLogger.debug() << "Couldn't pause the GUI thread. Rescheduling frame rendering";
             QCoreApplication::postEvent(this, new QEvent(QEvent::UpdateRequest));
             return;
         }
     }
 
-    m_renderControl->polishItems();
+    if (!polished) {
+        m_renderControl->polishItems();
+    }
 
     m_renderControl->beginFrame();
 

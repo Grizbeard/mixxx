@@ -1,4 +1,4 @@
-// AI-generated (Claude): milestone-2 test scene for the PRIME 4 main touchscreen.
+// AI-generated (Claude): test scene for the PRIME 4 main touchscreen (milestones 2-3).
 // Two scrolling waveforms change most of the screen on every frame while the
 // decks play, which is the worst case for the frame encoder and the device.
 // The header clock and frame counter show the scene is live.
@@ -6,6 +6,7 @@ import QtQuick 2.15
 
 import Mixxx 1.0 as Mixxx
 import Mixxx.Controls 1.0 as MixxxControls
+import QtQuick.Controls 2.15 as Controls
 
 Mixxx.ControllerScreen {
     id: root
@@ -236,7 +237,7 @@ Mixxx.ControllerScreen {
         }
         Text {
             anchors {
-                right: parent.right
+                right: touchTestButton.left
                 rightMargin: 24
                 verticalCenter: parent.verticalCenter
             }
@@ -244,6 +245,24 @@ Mixxx.ControllerScreen {
             font.pixelSize: 24
             font.family: "Consolas"
             text: root.stopping ? "closed" : "frame " + root.frameCount
+        }
+        Controls.Button {
+            id: touchTestButton
+            anchors {
+                right: parent.right
+                rightMargin: 12
+                verticalCenter: parent.verticalCenter
+            }
+            width: 190
+            height: 48
+            text: touchTest.visible ? "CLOSE TEST" : "TOUCH TEST"
+            font.pixelSize: 22
+            font.bold: true
+            highlighted: touchTest.visible
+            onClicked: {
+                touchTest.visible = !touchTest.visible;
+                console.log(`PRIME 4 screen: touch test ${touchTest.visible ? "opened" : "closed"}`);
+            }
         }
     }
 
@@ -272,6 +291,130 @@ Mixxx.ControllerScreen {
             model: ["[Channel1]", "[Channel2]"]
             delegate: deckView
         }
+    }
+
+    // Touch test panel: buttons, a slider and a scrolling list, to check
+    // that touches reach QML as real input. Opened from the header.
+    Rectangle {
+        id: touchTest
+        visible: false
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: header.bottom
+            bottom: parent.bottom
+        }
+        color: root.background
+
+        property int taps: 0
+
+        Column {
+            id: controlsColumn
+            anchors {
+                left: parent.left
+                top: parent.top
+                bottom: parent.bottom
+                margins: 24
+            }
+            width: 560
+            spacing: 24
+
+            Text {
+                text: "Tap, drag the slider, flick the list."
+                color: root.dim
+                font.pixelSize: 24
+            }
+            Row {
+                spacing: 24
+                Controls.Button {
+                    width: 260
+                    height: 110
+                    text: "TAP ME"
+                    font.pixelSize: 30
+                    font.bold: true
+                    onClicked: {
+                        touchTest.taps += 1;
+                        console.log(`PRIME 4 screen: TAP ME clicked (${touchTest.taps})`);
+                    }
+                }
+                Controls.Button {
+                    width: 260
+                    height: 110
+                    text: "RESET"
+                    font.pixelSize: 30
+                    onClicked: touchTest.taps = 0
+                }
+            }
+            Text {
+                text: "Taps: " + touchTest.taps
+                color: root.text
+                font.pixelSize: 44
+                font.family: "Consolas"
+            }
+            Controls.Slider {
+                id: slider
+                width: parent.width
+                height: 60
+                from: 0
+                to: 100
+                onPressedChanged: if (!pressed) console.log(`PRIME 4 screen: slider released at ${value.toFixed(1)}`)
+            }
+            Text {
+                text: "Slider: " + slider.value.toFixed(1)
+                color: root.text
+                font.pixelSize: 32
+                font.family: "Consolas"
+            }
+        }
+
+        ListView {
+            id: list
+            anchors {
+                left: controlsColumn.right
+                leftMargin: 24
+                right: parent.right
+                top: parent.top
+                bottom: parent.bottom
+                margins: 24
+            }
+            clip: true
+            model: 200
+            delegate: Rectangle {
+                required property int index
+                width: ListView.view.width
+                height: 64
+                color: index % 2 ? "#1c1e24" : "#24272f"
+                Text {
+                    anchors {
+                        left: parent.left
+                        leftMargin: 20
+                        verticalCenter: parent.verticalCenter
+                    }
+                    text: "Row " + (parent.index + 1)
+                    color: root.text
+                    font.pixelSize: 28
+                }
+            }
+            onMovementEnded: console.log(`PRIME 4 screen: list stopped at row ${indexAt(0, contentY) + 1}`)
+        }
+    }
+
+    // A dot under the finger, everywhere on the screen, to check that touch
+    // lands where it is drawn. Passive: it never takes the touch from anything.
+    PointHandler {
+        id: finger
+    }
+    Rectangle {
+        visible: finger.active
+        x: finger.point.position.x - width / 2
+        y: finger.point.position.y - height / 2
+        width: 44
+        height: 44
+        radius: 22
+        color: "transparent"
+        border.color: root.accent
+        border.width: 4
+        z: 100
     }
 }
 // End of AI-generated text.

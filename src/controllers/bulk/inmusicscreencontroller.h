@@ -5,6 +5,8 @@
 #include <QImage>
 #include <QList>
 #include <QMutex>
+#include <QPointF>
+#include <QSize>
 #include <QThread>
 #include <QWaitCondition>
 #include <atomic>
@@ -192,6 +194,9 @@ class InMusicScreenController : public Controller {
     void handlePingPong(const QByteArray& body);
     void handleSmex(const QByteArray& body);
     void handleTouch(const QByteArray& body);
+    /// Turns the first finger's down/move/up into mouse press/move/release
+    /// events delivered to the screen's QML scene.
+    void deliverTouchAsMouse(qint32 finger, bool down, bool wasDown, QPointF devicePos);
     void stopTransport();
 
     libusb_context* const m_pContext;
@@ -214,6 +219,8 @@ class InMusicScreenController : public Controller {
     QElapsedTimer m_sinceHello;
     QElapsedTimer m_sincePong;
     QHash<qint32, bool> m_fingerDown;
+    static constexpr qint32 kNoFinger = -1;
+    qint32 m_mouseFinger = kNoFinger; // the finger acting as the mouse
 
     // Ping round-trip times. The device never acknowledges frames, so a
     // growing round trip is the sign that it is behind on decoding them.
@@ -228,5 +235,6 @@ class InMusicScreenController : public Controller {
 #ifdef MIXXX_USE_QML
     std::atomic<bool> m_warnedExtraScreen;
     QString m_screenIdentifier; // the one screen we drive; set in setMapping()
+    QSize m_screenSize;         // that screen's scene size, for scaling touch
 #endif
 };

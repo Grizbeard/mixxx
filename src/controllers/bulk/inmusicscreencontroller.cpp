@@ -3,6 +3,7 @@
 #include <libusb.h>
 
 #include <QDateTime>
+#include <QMouseEvent>
 #include <QTimer>
 #include <QtEndian>
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include <utility>
 
 #include "controllers/defs_controllers.h"
+#include "controllers/scripting/legacy/controllerscriptenginelegacy.h"
 #include "moc_inmusicscreencontroller.cpp"
 #include "util/cmdlineargs.h"
 #include "util/logger.h"
@@ -435,6 +437,7 @@ void InMusicScreenController::setMapping(std::shared_ptr<LegacyControllerMapping
     m_screenIdentifier.clear();
     if (m_pMapping && !m_pMapping->getInfoScreens().isEmpty()) {
         m_screenIdentifier = m_pMapping->getInfoScreens().first().identifier;
+        m_screenSize = m_pMapping->getInfoScreens().first().size;
     }
 #endif
 }
@@ -528,6 +531,7 @@ int InMusicScreenController::open(const QString& resourcePath) {
     m_transportFailed = false;
     m_helloAcked = false;
     m_fingerDown.clear();
+    m_mouseFinger = kNoFinger;
 
     m_pWriter = new InMusicScreenWriter(m_pHandle, m_device.outEndpoint);
     m_pWriter->setObjectName(QStringLiteral("ScreenWriter %1").arg(getName()));
@@ -810,4 +814,54 @@ void InMusicScreenController::handleTouch(const QByteArray& body) {
     } else if (down && CmdlineArgs::Instance().getControllerDebug()) {
         qCDebug(m_logInput) << "touch move finger" << finger << "at" << x << y;
     }
+    if (down || wasDown) {
+        deliverTouchAsMouse(finger, down, wasDown, QPointF(x, y));
+    }
+}
+
+void InMusicScreenController::deliverTouchAsMouse(
+        qint32 finger, bool down, bool wasDown, QPointF devicePos) {
+#ifdef MIXXX_USE_QML
+    // The first finger down drives the mouse until it lifts; other fingers are
+    // ignored. Mouse events are what MouseArea, TapHandler, buttons, sliders
+    // and Flickable/ListView dragging respond to.
+    QEvent::Type type;
+    if (down && !wasDown) {
+        if (m_mouseFinger != kNoFinger) {
+            return;
+        }
+        m_mouseFinger = finger;
+        type = QEvent::MouseButtonPress;
+    } else if (finger != m_mouseFinger) {
+        return;
+    } else if (down) {
+        type = QEvent::MouseMove;
+    } else {
+        type = QEvent::MouseButtonRelease;
+        m_mouseFinger = kNoFinger;
+    }
+
+    const auto pEngine = getScriptEngine();
+    if (!pEngine || m_screenIdentifier.isEmpty()) {
+        return;
+    }
+    // Touch comes in the device's canvas pixels; the scene may be another size.
+    QPointF pos = devicePos;
+    if (m_screenSize.isValid() && m_device.width > 0 && m_device.height > 0) {
+        pos.rx() *= static_cast<qreal>(m_screenSize.width()) / m_device.width;
+        pos.ry() *= static_cast<qreal>(m_screenSize.height()) / m_device.height;
+    }
+    const Qt::MouseButton button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+    const Qt::MouseButtons buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton
+                                                                        : Qt::LeftButton;
+    QMouseEvent event(type, pos, pos, pos, button, buttons, Qt::NoModifier);
+    // Flickable works out flick velocity from event timestamps.
+    event.setTimestamp(static_cast<quint64>(m_clock.elapsed()));
+    pEngine->deliverScreenInputEvent(m_screenIdentifier, &event);
+#else
+    Q_UNUSED(finger);
+    Q_UNUSED(down);
+    Q_UNUSED(wasDown);
+    Q_UNUSED(devicePos);
+#endif
 }
