@@ -540,6 +540,13 @@ void ControllerScriptEngineLegacy::handleScreenFrame(
         emit previewRenderedScreen(screenInfo, screenDebug);
     }
 
+    // Devices that encode frames in C++ take the image as it is, with no JS
+    // round-trip through transformFrame().
+    if (m_pController && m_pController->acceptsScreenImages()) {
+        m_renderingScreens[screenInfo.identifier]->requestSendingFrameImage(m_pController, frame);
+        return;
+    }
+
     // TODO: Refactor this to a `std::bit_cast` once we drop support for older
     // compilers that don't support it (e.g. older than Xcode 14.3/macOS 13)
     QByteArray input(reinterpret_cast<const char*>(frame.constBits()), frame.sizeInBytes());

@@ -57,6 +57,9 @@ class ControllerRenderingEngine : public QObject {
     // rendering event loop. This method should only be called once received the
     // `frameRendered` signal.
     virtual void requestSendingFrameData(Controller* controller, const QByteArray& frame);
+    // Like requestSendingFrameData, for controllers that take the rendered
+    // image itself (Controller::acceptsScreenImages()).
+    void requestSendingFrameImage(Controller* controller, const QImage& frame);
     // Request setting up the rendering context for QML engine and wait till it
     // is completed. The task will be run in the rendering event loop to ensure
     // thread affinity of engine components. `isValid` can be used to ensure
@@ -70,6 +73,7 @@ class ControllerRenderingEngine : public QObject {
     void renderFrame();
     void setup(std::shared_ptr<QQmlEngine> qmlEngine);
     void send(Controller* controller, const QByteArray& frame);
+    void sendImage(Controller* controller, const QImage& frame);
 
   signals:
     void frameRendered(const LegacyControllerMapping::ScreenInfo& screeninfo,
@@ -80,9 +84,12 @@ class ControllerRenderingEngine : public QObject {
     /// @param controller the controller to send the frame to.
     /// @param frame the frame data, ready to be sent.
     void sendFrameDataRequested(Controller* controller, const QByteArray& frame);
+    void sendFrameImageRequested(Controller* controller, const QImage& frame);
 
   private:
     virtual void prepare();
+    // Logs the frame time and schedules the next renderFrame() at targetFps.
+    void scheduleNextFrame(qsizetype frameBytes);
 
     std::chrono::time_point<std::chrono::steady_clock> m_nextFrameStart;
 

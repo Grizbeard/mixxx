@@ -116,6 +116,10 @@ void ControllerRenderingEngine::prepare() {
             &ControllerRenderingEngine::sendFrameDataRequested,
             this,
             &ControllerRenderingEngine::send);
+    connect(this,
+            &ControllerRenderingEngine::sendFrameImageRequested,
+            this,
+            &ControllerRenderingEngine::sendImage);
     connect(m_pThread.get(),
             &QThread::finished,
             this,
@@ -173,6 +177,11 @@ void ControllerRenderingEngine::requestEngineSetup(std::shared_ptr<QQmlEngine> q
 void ControllerRenderingEngine::requestSendingFrameData(
         Controller* controller, const QByteArray& frame) {
     emit sendFrameDataRequested(controller, frame);
+}
+
+void ControllerRenderingEngine::requestSendingFrameImage(
+        Controller* controller, const QImage& frame) {
+    emit sendFrameImageRequested(controller, frame);
 }
 
 void ControllerRenderingEngine::setup(std::shared_ptr<QQmlEngine> qmlEngine) {
@@ -452,7 +461,17 @@ void ControllerRenderingEngine::send(Controller* controller, const QByteArray& f
     if (!frame.isEmpty()) {
         VERIFY_OR_TERMINATE(controller->sendBytes(frame), "Unable to send frame to device");
     }
+    scheduleNextFrame(frame.size());
+}
 
+void ControllerRenderingEngine::sendImage(Controller* controller, const QImage& frame) {
+    DEBUG_ASSERT_THIS_QOBJECT_THREAD_AFFINITY();
+    ScopedTimer t(QStringLiteral("ControllerRenderingEngine::sendImage"));
+    controller->sendScreenImage(m_screenInfo, frame);
+    scheduleNextFrame(frame.sizeInBytes());
+}
+
+void ControllerRenderingEngine::scheduleNextFrame(qsizetype frameBytes) {
     if (CmdlineArgs::Instance()
                     .getControllerDebug()) {
         auto endOfFrameCycle = Clock::now();
@@ -461,7 +480,7 @@ void ControllerRenderingEngine::send(Controller* controller, const QByteArray& f
                 << std::chrono::duration_cast<std::chrono::milliseconds>(
                            endOfFrameCycle - m_nextFrameStart)
                            .count()
-                << "milliseconds and frame has" << frame.size() << "bytes";
+                << "milliseconds and frame has" << frameBytes << "bytes";
     }
 
     m_nextFrameStart += std::chrono::microseconds(1000000 / m_screenInfo.target_fps);

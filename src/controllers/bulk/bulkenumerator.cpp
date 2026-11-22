@@ -4,6 +4,8 @@
 
 #include "controllers/bulk/bulkcontroller.h"
 #include "controllers/bulk/bulksupported.h"
+#include "controllers/bulk/inmusicscreencontroller.h"
+#include "controllers/bulk/inmusicscreensupported.h"
 #include "moc_bulkenumerator.cpp"
 
 BulkEnumerator::BulkEnumerator()
@@ -40,7 +42,16 @@ QList<Controller*> BulkEnumerator::queryDevices() {
         struct libusb_device_descriptor desc;
 
         libusb_get_device_descriptor(device, &desc);
-        if (is_interesting(desc)) {
+        if (const InMusicScreenDevice* pScreen =
+                        findInMusicScreenDevice(desc.idVendor, desc.idProduct)) {
+            struct libusb_device_handle* handle = nullptr;
+            err = libusb_open(device, &handle);
+            if (err) {
+                qWarning() << "Error opening a screen device:" << libusb_error_name(err);
+                continue;
+            }
+            m_devices.push_back(new InMusicScreenController(m_context, handle, &desc, *pScreen));
+        } else if (is_interesting(desc)) {
             struct libusb_device_handle* handle = nullptr;
             err = libusb_open(device, &handle);
             if (err) {

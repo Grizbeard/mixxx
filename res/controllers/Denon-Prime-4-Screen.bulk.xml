@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI-generated (Claude): first test mapping for the PRIME 4 main touchscreen. -->
+<MixxxControllerPreset mixxxVersion="2.6.0" schemaVersion="1">
+    <info>
+        <name>Denon PRIME 4 Screen</name>
+        <author>Grizbeard</author>
+        <description>Draws a QML scene on the Denon PRIME 4 main touchscreen in Computer Mode (USB 15e4:a008). Put the unit in Computer Mode before starting Mixxx. Needs a Mixxx build with QML and USB bulk support. Use it together with the "Denon Prime 4" MIDI mappings, which drive the control surface and the jog displays.</description>
+        <devices>
+            <product protocol="bulk" vendor_id="0x15e4" product_id="0xa008" interface_number="0x00" />
+        </devices>
+    </info>
+    <controller id="DenonPrime4Screen">
+        <screens>
+            <!-- pixelType "RBG" is 3 bytes per pixel; reversed="true" reads the
+                 framebuffer as B,G,R, which is the screen's native order. -->
+            <screen identifier="main" width="1280" height="800" targetFps="10" pixelType="RBG" reversed="true" raw="true" splashoff="300" />
+        </screens>
+        <scriptfiles>
+            <file filename="Denon-Prime-4-Screen.qml" />
+        </scriptfiles>
+    </controller>
+</MixxxControllerPreset>
+<!-- End of AI-generated text. -->

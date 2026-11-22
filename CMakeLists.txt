@@ -2878,6 +2878,9 @@ if(BUILD_TESTING)
         src/test/controllerrenderingengine_test.cpp
     )
   endif()
+  if(BULK)
+    target_sources(mixxx-test PRIVATE src/test/inmusicscreenencoder_test.cpp)
+  endif()
 
   set_target_properties(mixxx-test PROPERTIES AUTOMOC ON)
   target_link_libraries(
@@ -4967,7 +4970,12 @@ if(BULK)
     PRIVATE
       src/controllers/bulk/bulkcontroller.cpp
       src/controllers/bulk/bulkenumerator.cpp
+      src/controllers/bulk/inmusicscreencontroller.cpp
+      src/controllers/bulk/inmusicscreenencoder.cpp
   )
+  # The inMusic remote-screen encoder compresses frames with zlib.
+  find_package(ZLIB REQUIRED)
+  target_link_libraries(mixxx-lib PRIVATE ZLIB::ZLIB)
   if(NOT HID)
     target_sources(
       mixxx-lib

@@ -56,6 +56,21 @@ class Controller : public QObject {
 #ifdef MIXXX_USE_QML
     virtual QList<LegacyControllerMapping::QMLModuleInfo> getMappingModules() = 0;
     virtual QList<LegacyControllerMapping::ScreenInfo> getMappingInfoScreens() = 0;
+
+    /// Whether rendered screen frames go straight to sendScreenImage(), as
+    /// images, instead of through the mapping's transformFrame() and
+    /// sendBytes(). For devices whose frame encoding is done in C++.
+    virtual bool acceptsScreenImages() const {
+        return false;
+    }
+    /// Called on the screen's rendering thread with each rendered frame, when
+    /// acceptsScreenImages() is true. Must be thread-safe and must not block
+    /// for long: the next frame is not rendered until it returns.
+    virtual void sendScreenImage(const LegacyControllerMapping::ScreenInfo& screen,
+            const QImage& frame) {
+        Q_UNUSED(screen);
+        Q_UNUSED(frame);
+    }
 #endif
 
     inline bool isOpen() const {
