@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- AI-generated (Claude): first test mapping for the PRIME 4 main touchscreen. -->
+<!-- AI-generated (Claude): screen mapping for the PRIME 4 main touchscreen (30 fps, half the panel refresh). -->
 <MixxxControllerPreset mixxxVersion="2.6.0" schemaVersion="1">
     <info>
         <name>Denon PRIME 4 Screen</name>
@@ -13,7 +13,7 @@
         <screens>
             <!-- pixelType "RBG" is 3 bytes per pixel; reversed="true" reads the
                  framebuffer as B,G,R, which is the screen's native order. -->
-            <screen identifier="main" width="1280" height="800" targetFps="10" pixelType="RBG" reversed="true" raw="true" splashoff="300" />
+            <screen identifier="main" width="1280" height="800" targetFps="30" pixelType="RBG" reversed="true" raw="true" splashoff="300" />
         </screens>
         <scriptfiles>
             <file filename="Denon-Prime-4-Screen.qml" />

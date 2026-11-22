@@ -304,7 +304,18 @@ void ControllerRenderingEngine::renderFrame() {
         m_context->doneCurrent();
     }
 
-    m_nextFrameStart = Clock::now();
+    // Keep a steady cadence of exactly targetFps: m_nextFrameStart advances by
+    // one frame period per frame (scheduleNextFrame), and the timer only has
+    // millisecond resolution, so restarting from "now" every frame would run
+    // fast (60 fps became 61.2). A device that refreshes at the target rate
+    // then shows a regular hitch. Resynchronise only after a stall.
+    {
+        const auto now = Clock::now();
+        const auto period = std::chrono::microseconds(1000000 / m_screenInfo.target_fps);
+        if (m_nextFrameStart == Clock::time_point{} || now - m_nextFrameStart > period) {
+            m_nextFrameStart = now;
+        }
+    }
 
     if (m_pEngineThreadControl) {
         if (!m_pEngineThreadControl->pause()) {

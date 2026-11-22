@@ -4,6 +4,7 @@
 #include <QImage>
 #include <QList>
 #include <QRect>
+#include <QThreadPool>
 
 /// Encodes rendered frames for the inMusic "remote screen" USB protocol, used
 /// by the Denon DJ PRIME 4 main touchscreen in Computer Mode.
@@ -15,14 +16,21 @@
 /// With flags 0 the device expects B,G,R bytes; flags 0x2 makes it swap to R,G,B.
 ///
 /// The encoder keeps the last frame it encoded and only sends what changed.
-/// It must be told the previous frame is unknown (reset()) whenever the device
-/// may have lost its canvas, so that the next frame goes out in full.
+/// Tall rectangles are compressed in horizontal slices on several threads and
+/// joined into one zlib stream. It must be told the previous frame is unknown
+/// (reset()) whenever the device may have lost its canvas, so that the next
+/// frame goes out in full.
 class InMusicScreenEncoder {
   public:
     static constexpr quint8 kImageService = 2;
     static constexpr int kBlockHeaderSize = 4 + 1 + 12;
+    /// At most this many slices (and compression threads) per rectangle.
+    static constexpr int kMaxStripes = 4;
+    /// Rectangles are only sliced into pieces at least this tall.
+    static constexpr int kMinStripeRows = 100;
 
     explicit InMusicScreenEncoder(int compressionLevel = 1);
+    ~InMusicScreenEncoder();
 
     /// Encode `frame` (Format_RGB888 or Format_BGR888, 3 bytes per pixel) as a
     /// list of blocks ready to send. Returns no blocks if nothing changed.
@@ -42,10 +50,20 @@ class InMusicScreenEncoder {
     /// fragmented, or when the frames cannot be compared.
     static QList<QRect> dirtyRects(const QImage& previous, const QImage& frame);
 
-    /// One image-stream block for `rect` of `frame`.
-    static QByteArray encodeRect(const QImage& frame, const QRect& rect, int level, qint32 flags);
+    /// `rect` cut into up to `maxStripes` full-width stripes of at least
+    /// kMinStripeRows rows each (or `rect` itself if it is too short).
+    static QList<QRect> splitIntoStripes(const QRect& rect, int maxStripes);
+
+    /// One image-stream block for `rect` of `frame`. With a thread pool, tall
+    /// rectangles are compressed in parallel slices. Thread-safe.
+    static QByteArray encodeRect(const QImage& frame,
+            const QRect& rect,
+            int level,
+            qint32 flags,
+            QThreadPool* pPool = nullptr);
 
   private:
     QImage m_previous;
     int m_level;
+    QThreadPool m_pool;
 };

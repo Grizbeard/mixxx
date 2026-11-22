@@ -99,12 +99,14 @@ class InMusicScreenWriter : public QThread {
     QElapsedTimer m_sinceEnabled;
     QElapsedTimer m_sinceFull;
     QElapsedTimer m_sinceStats;
+    QElapsedTimer m_sinceDump;
     int m_statFrames;
     int m_statFullFrames;
     int m_statBlocks;
     qint64 m_statBytes;
     qint64 m_statEncodeNs;
     qint64 m_statWriteNs;
+    qint64 m_statWriteMaxNs;
 };
 
 /// The main touchscreen of an inMusic device in Computer Mode (Denon DJ
@@ -212,6 +214,17 @@ class InMusicScreenController : public Controller {
     QElapsedTimer m_sinceHello;
     QElapsedTimer m_sincePong;
     QHash<qint32, bool> m_fingerDown;
+
+    // Ping round-trip times. The device never acknowledges frames, so a
+    // growing round trip is the sign that it is behind on decoding them.
+    QElapsedTimer m_clock;
+    QList<qint64> m_pingSentAtMs; // pings awaiting a reply, oldest first
+    QElapsedTimer m_sinceRttStats;
+    int m_rttCount;
+    qint64 m_rttSumMs;
+    qint64 m_rttMinMs;
+    qint64 m_rttMaxMs;
+    void logRttStats();
 #ifdef MIXXX_USE_QML
     std::atomic<bool> m_warnedExtraScreen;
     QString m_screenIdentifier; // the one screen we drive; set in setMapping()

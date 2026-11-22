@@ -2,9 +2,12 @@
 
 #include <libusb.h>
 
+#include <QDateTime>
 #include <QTimer>
 #include <QtEndian>
+#include <algorithm>
 #include <cstring>
+#include <thread>
 #include <utility>
 
 #include "controllers/defs_controllers.h"
@@ -47,6 +50,7 @@ constexpr int kReadTimeoutMs = 200;
 constexpr int kWriteTimeoutMs = 3000;
 constexpr quint32 kMaxBlockSize = 4 * 1024 * 1024;
 constexpr int kStatsIntervalMs = 10000;
+constexpr int kDumpIntervalMs = 3000;
 
 constexpr int kJuceLeftButton = 0x10;
 
@@ -188,7 +192,8 @@ InMusicScreenWriter::InMusicScreenWriter(libusb_device_handle* pHandle, unsigned
           m_statBlocks(0),
           m_statBytes(0),
           m_statEncodeNs(0),
-          m_statWriteNs(0) {
+          m_statWriteNs(0),
+          m_statWriteMaxNs(0) {
 }
 
 void InMusicScreenWriter::enqueueControl(const QByteArray& block) {
@@ -271,6 +276,21 @@ void InMusicScreenWriter::run() {
 }
 
 void InMusicScreenWriter::sendFrame(const QImage& frame, qint32 flags) {
+    // Debugging aid: with MIXXX_SCREEN_DUMP_DIR set, save what is sent to the
+    // screen as a PNG every few seconds (on a separate thread, as PNG
+    // compression is slow).
+    static const QString dumpDir = qEnvironmentVariable("MIXXX_SCREEN_DUMP_DIR");
+    if (!dumpDir.isEmpty() && (!m_sinceDump.isValid() || m_sinceDump.elapsed() >= kDumpIntervalMs)) {
+        m_sinceDump.start();
+        // The bytes are B,G,R when flags is 0; QImage reads RGB888 as R,G,B.
+        const QImage copy = flags == 0 ? frame.rgbSwapped() : frame.copy();
+        const QString path = QStringLiteral("%1/screen-%2.png")
+                                     .arg(dumpDir,
+                                             QDateTime::currentDateTime().toString(
+                                                     QStringLiteral("HHmmss-zzz")));
+        std::thread([copy, path]() { copy.save(path); }).detach();
+    }
+
     const int fullInterval = m_sinceEnabled.elapsed() < kFullFrameBurstMs
             ? kFullFrameBurstIntervalMs
             : kFullFrameIntervalMs;
@@ -291,7 +311,9 @@ void InMusicScreenWriter::sendFrame(const QImage& frame, qint32 flags) {
         ++m_statBlocks;
         m_statBytes += block.size();
     }
-    m_statWriteNs += timer.nsecsElapsed();
+    const qint64 writeNs = timer.nsecsElapsed();
+    m_statWriteNs += writeNs;
+    m_statWriteMaxNs = std::max(m_statWriteMaxNs, writeNs);
     ++m_statFrames;
     if (sentFull) {
         ++m_statFullFrames;
@@ -344,8 +366,10 @@ void InMusicScreenWriter::logStats() {
                 << " full, " << replaced << " skipped), " << m_statBlocks << " blocks, "
                 << m_statBytes / 1024 / seconds << " KiB/s, encode "
                 << m_statEncodeNs / 1000000.0 / m_statFrames << " ms/frame, write "
-                << m_statWriteNs / 1000000.0 / m_statFrames << " ms/frame";
+                << m_statWriteNs / 1000000.0 / m_statFrames << " ms/frame (max "
+                << m_statWriteMaxNs / 1000000.0 << ")";
     }
+    m_statWriteMaxNs = 0;
     m_statFrames = 0;
     m_statFullFrames = 0;
     m_statBlocks = 0;
@@ -372,7 +396,11 @@ InMusicScreenController::InMusicScreenController(libusb_context* pContext,
           m_pKeepAliveTimer(nullptr),
           m_helloAcked(false),
           m_transportFailed(false),
-          m_settleGeneration(0)
+          m_settleGeneration(0),
+          m_rttCount(0),
+          m_rttSumMs(0),
+          m_rttMinMs(0),
+          m_rttMaxMs(0)
 #ifdef MIXXX_USE_QML
           ,
           m_warnedExtraScreen(false)
@@ -383,6 +411,7 @@ InMusicScreenController::InMusicScreenController(libusb_context* pContext,
     m_serial = usbString(pHandle, pDescriptor->iSerialNumber);
     setInputDevice(true);
     setOutputDevice(true);
+    m_clock.start();
 }
 
 InMusicScreenController::~InMusicScreenController() {
@@ -619,6 +648,21 @@ void InMusicScreenController::sendHello() {
     }
     m_pWriter->enqueueControl(pingBlock(kPingHello));
     m_sinceHello.start();
+    m_pingSentAtMs.clear();
+}
+
+void InMusicScreenController::logRttStats() {
+    if (m_rttCount > 0) {
+        qCInfo(m_logBase).nospace()
+                << "ping round trip over " << m_rttCount << " pings: avg "
+                << m_rttSumMs / m_rttCount << " ms, min " << m_rttMinMs << " ms, max "
+                << m_rttMaxMs << " ms";
+    }
+    m_rttCount = 0;
+    m_rttSumMs = 0;
+    m_rttMinMs = 0;
+    m_rttMaxMs = 0;
+    m_sinceRttStats.start();
 }
 
 void InMusicScreenController::sendSmex(const QString& type, const QString& value) {
@@ -651,7 +695,13 @@ void InMusicScreenController::slotKeepAlive() {
         sendHello();
         return;
     }
+    m_pingSentAtMs.append(m_clock.elapsed());
     m_pWriter->enqueueControl(pingBlock(kPingPing));
+    if (!m_sinceRttStats.isValid()) {
+        m_sinceRttStats.start();
+    } else if (m_sinceRttStats.elapsed() >= kStatsIntervalMs) {
+        logRttStats();
+    }
 }
 
 void InMusicScreenController::slotTransportFailed(const QString& error) {
@@ -715,6 +765,14 @@ void InMusicScreenController::handlePingPong(const QByteArray& body) {
     }
     case kPongPing:
         m_sincePong.start();
+        // The device answers pings in order.
+        if (!m_pingSentAtMs.isEmpty()) {
+            const qint64 rttMs = m_clock.elapsed() - m_pingSentAtMs.takeFirst();
+            m_rttMinMs = m_rttCount == 0 ? rttMs : std::min(m_rttMinMs, rttMs);
+            m_rttMaxMs = std::max(m_rttMaxMs, rttMs);
+            m_rttSumMs += rttMs;
+            ++m_rttCount;
+        }
         break;
     case kPongDeviceGoodbye:
         qCInfo(m_logBase) << getName() << "said goodbye";
