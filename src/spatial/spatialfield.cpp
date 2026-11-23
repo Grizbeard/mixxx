@@ -28,9 +28,13 @@ constexpr qint64 kDoubleTapMs = 350;
 
 // The decks' bands of lanes, from the outside in: a band each, with three
 // nested lanes for stems (DRUMS, INST, VOCAL) or one for a stereo track.
-constexpr double kOuterLane = 0.93;
-constexpr double kBandWidth = 0.165;
-constexpr double kLaneSpacing = 0.05;
+// The speakers sit on the unit ring, just outside the outermost lane; the
+// four bands fill the room down to 0.2 of the ring, with a little more room
+// between bands than between a band's lanes.
+constexpr double kOuterLane = 0.94;
+constexpr double kLaneSpacing = 0.0615;
+constexpr double kBandWidth = 0.209;
+constexpr double kSpeakerDotRadius = 4.5;
 
 double laneRadius(int deck, int slot, bool stems) {
     const double outer = kOuterLane - deck * kBandWidth;
@@ -117,7 +121,8 @@ SpatialField::SpatialField(int decks, QWidget* pParent)
 SpatialField::~SpatialField() = default;
 
 double SpatialField::ringRadius() const {
-    return std::min(width(), height()) / 2.0 - 46;
+    // Room outside the ring for the speaker numbers and FRONT.
+    return std::min(width(), height()) / 2.0 - 34;
 }
 
 QPointF SpatialField::toScreen(QPointF unit) const {
@@ -156,11 +161,10 @@ void SpatialField::poll() {
         m_azimuths[i] = custom ? m_pSpeakerAzimuth[i]->get() : defaults[i];
         out << m_azimuths[i];
     }
-    for (int c = 0; c < mixxx::spatial::kMaxOutputChannels; ++c) {
-        // Quantised so idle meters don't repaint.
-        m_vu[c] = std::round(m_pVu[c]->get() * 64) / 64;
-        out << m_vu[c];
-    }
+    // Only the LF meter is drawn here (the speakers are plain dots); it is
+    // quantised so an idle meter doesn't repaint.
+    m_vu[m_speakers] = std::round(m_pVu[m_speakers]->get() * 64) / 64;
+    out << m_vu[m_speakers];
     m_headphones = m_pHeadphones->get() > 0;
     out << m_speakers << m_lf << m_headphones;
 
@@ -241,9 +245,10 @@ int SpatialField::sourceAt(QPointF screen, bool* pOnLane) const {
         *pOnLane = false;
         return best;
     }
-    // Else the lane under the finger: the nearest, within half a lane.
+    // Else the lane under the finger: the nearest, within half a band, so
+    // every touch on a band (and in the gaps between) finds a lane.
     const double radius = radiusOf({toUnit(screen).x(), toUnit(screen).y()});
-    double bestGap = kLaneSpacing / 2;
+    double bestGap = kBandWidth / 2;
     for (int i = 0; i < static_cast<int>(m_sources.size()); ++i) {
         const Source& source = m_sources[i];
         if (!source.shown || taken(i)) {
@@ -393,33 +398,16 @@ void SpatialField::paintLanes(QPainter& p) {
 }
 
 void SpatialField::paintSpeakers(QPainter& p) {
+    // Each speaker: a small grey dot on the ring, its number outside.
     for (int i = 0; i < m_speakers; ++i) {
         const Point unit = pointAtAzimuth(m_azimuths[i], 1.0);
-        const QPointF centre = toScreen(QPointF(unit.x, unit.y) * 1.08);
-        const double level = std::clamp(m_vu[i], 0.0, 1.0);
-        if (level > 0.01) {
-            QRadialGradient glow(centre, 34);
-            QColor hot = kHotOrange;
-            hot.setAlphaF(std::min(0.85, 0.25 + level));
-            glow.setColorAt(0, hot);
-            glow.setColorAt(1, QColor(0, 0, 0, 0));
-            p.setPen(Qt::NoPen);
-            p.setBrush(glow);
-            p.drawEllipse(centre, 34, 34);
-        }
-        p.save();
-        p.translate(centre);
-        p.rotate(m_azimuths[i]);
-        const QRectF box(-15, -13, 30, 26);
-        paintButton(p, box, false, false, kHotOrange);
-        p.setPen(QPen(level > 0.01 ? kHotOrange : QColor(0x55, 0x55, 0x55), 1.5));
-        p.setBrush(Qt::NoBrush);
-        p.drawEllipse(QPointF(0, 1), 7, 7);
-        p.restore();
-        p.setPen(kText);
-        p.setFont(styleFont(12, true));
-        const QPointF labelAt = toScreen(QPointF(unit.x, unit.y) * 1.08 + QPointF(0, 0)) +
-                QPointF(unit.x * 26, -unit.y * 26);
+        const QPointF centre = toScreen(QPointF(unit.x, unit.y));
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0x80, 0x80, 0x80));
+        p.drawEllipse(centre, kSpeakerDotRadius, kSpeakerDotRadius);
+        p.setPen(kLabel);
+        p.setFont(styleFont(11, true));
+        const QPointF labelAt = centre + QPointF(unit.x * 16, -unit.y * 16);
         p.drawText(QRectF(labelAt - QPointF(12, 9), QSizeF(24, 18)), Qt::AlignCenter,
                 QString::number(i + 1));
     }
@@ -604,11 +592,11 @@ void SpatialField::paintEvent(QPaintEvent* pEvent) {
 
     const QPointF centre(width() / 2.0, height() / 2.0);
     const double r = ringRadius();
-    // The floor
+    // The floor, without an outline: the speakers mark its edge.
     QRadialGradient floor(centre, r);
     floor.setColorAt(0, QColor(0x1e, 0x1e, 0x20));
     floor.setColorAt(1, QColor(0x10, 0x10, 0x11));
-    p.setPen(QPen(kBorderLight, 1.5));
+    p.setPen(Qt::NoPen);
     p.setBrush(floor);
     p.drawEllipse(centre, r, r);
     p.setPen(QPen(QColor(0x2a, 0x2a, 0x2a), 1, Qt::DotLine));
@@ -617,7 +605,7 @@ void SpatialField::paintEvent(QPaintEvent* pEvent) {
     p.drawLine(QPointF(centre.x() - r, centre.y()), QPointF(centre.x() + r, centre.y()));
     p.setPen(kLabelDim);
     p.setFont(styleFont(11, true));
-    p.drawText(QRectF(centre.x() - 40, centre.y() - r - 42, 80, 16), Qt::AlignCenter,
+    p.drawText(QRectF(centre.x() - 40, centre.y() - r - 30, 80, 16), Qt::AlignCenter,
             QStringLiteral("FRONT"));
 
     if (m_channels <= 0) {

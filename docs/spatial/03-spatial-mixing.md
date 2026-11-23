@@ -193,7 +193,7 @@ stem dry ──► × (D/W: 1 − MIX, D+W: 1) ──► speakers
   - Each deck has its own band of concentric lanes, in the deck's colour: **deck 1 blue, deck 2 red, deck 3 green, deck 4 orange**, from the outside in. A stem track has three nested lanes (D, I, V from the outside in); a stereo track has one, its dot labelled with the deck number. The deck's number sits on its band at front left.
   - Every source is a dot on its own lane, at its pan. On an auto-pan shape that passes inside the ring the dot moves inwards too, and the shape's path is drawn on the stem's lane.
   - All four decks are always shown, whichever pair the strips show.
-  - Arcs show its width (L / R), with live speaker glow and an LF meter.
+  - Arcs show its width (L / R). The speakers are small grey dots on the edge of the room, just outside the outermost lane, numbered; an LF meter sits in the corner.
   - Dashed lines show auto-pan paths; ECHO marks where the delay is placing echoes.
 - **Touch:**
   - Drag a dot to pan it, or touch anywhere on its lane and the dot jumps there. With auto-pan, dragging turns the shape.

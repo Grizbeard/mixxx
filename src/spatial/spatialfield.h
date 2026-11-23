@@ -12,7 +12,7 @@
 
 class ControlProxy;
 
-/// The room seen from above: the speaker ring with live speaker levels, and
+/// The room seen from above: the speakers as grey dots on the ring, and
 /// inside it one band of concentric lanes per deck, in the deck's colour:
 /// three nested lanes for a stem track (DRUMS outside, INST, VOCAL inside),
 /// one for a stereo track. Each source is a labelled dot on its lane, at its
