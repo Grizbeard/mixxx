@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QByteArray>
 #include <QHash>
+#include <QPixmap>
 #include <QPointF>
 #include <QWidget>
 #include <array>
@@ -89,10 +91,16 @@ class SpatialField : public QWidget {
     void drag(int id, QPointF screen);
     void release(int id);
     void toggleFront(int source);
+    /// The parts that don't move (floor, lanes, speakers), drawn into
+    /// m_background only when the room or the decks change.
+    void paintBackground(QPainter& p);
     void paintLanes(QPainter& p);
     void paintSpeakers(QPainter& p);
+    void paintLfMeter(QPainter& p);
     void paintPaths(QPainter& p);
     void paintSource(QPainter& p, const Source& source, bool selected);
+    /// A deck's level glow, drawn once per size and reused.
+    const QPixmap& glowSprite(int deck, double radius);
 
     const int m_decks;
     std::vector<Source> m_sources;
@@ -119,6 +127,9 @@ class SpatialField : public QWidget {
     std::array<double, 8> m_echoLevel{};
     bool m_echoVisible = false;
     QByteArray m_lastState;
+    QPixmap m_background;
+    QHash<int, QPixmap> m_glows;
+    QByteArray m_backgroundKey;
 
     QHash<int, Grab> m_grabs;
     int m_selected = -1;

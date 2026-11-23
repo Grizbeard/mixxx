@@ -1,10 +1,15 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <functional>
 #include <numeric>
 #include <optional>
 #include <vector>
+#include <pmmintrin.h>
+#include <xmmintrin.h>
 
 #include "control/controlobject.h"
 #include "engine/effects/groupfeaturestate.h"
@@ -466,6 +471,178 @@ double energyAzimuth(const std::vector<std::vector<double>>& out,
     }
     return azimuthOf(energy);
 }
+/// Mixxx's audio callback flushes denormals to zero; the timing tests do
+/// the same, or decaying filters and tails measure many times slower.
+void likeTheAudioThread() {
+    _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
+    _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
+}
+
+// ---------------------------------------------------------------------------
+// Performance: the whole spatial engine in its heaviest configuration, timed
+// per callback. Prints the cost against the callback's time budget.
+
+TEST_F(SpatialBusTest, PerformanceOfTheHeaviestConfiguration) {
+    likeTheAudioThread();
+    connect(12, true);
+    set("[Spatial]", "limiter_enabled", 1);
+    set("[Spatial]", "pan_even_lows", 1);
+    set("[Spatial]", "pan_sharp_highs", 1);
+    set("[Spatial]", "headphone_spatial", 1);
+    set("[SpatialDelay]", "enabled", 1);
+    set("[SpatialDelay]", "level", 0.8);
+    set("[SpatialReverb]", "enabled", 1);
+    set("[SpatialReverb]", "level", 0.6);
+    for (int deck = 0; deck < EngineSpatialOutput::kMaxDecks; ++deck) {
+        for (int slot = 0; slot < EngineSpatialOutput::kSlots; ++slot) {
+            const QString group = EngineSpatialOutput::sourceGroup(deck, slot);
+            set(group, "spatial_fx", 1);
+            set(group, "spatial_width", 0.5);
+            // Half the stems on an auto-pan shape, half orbiting, and the
+            // auto-pan stems orbiting too.
+            set(group, "spatial_autopan", (deck + slot) % 2);
+            set(group, "spatial_autopan_unit", 1 + deck % 2);
+            set(group, "spatial_orbit", 0.3 + 0.1 * slot);
+        }
+    }
+    set("[SpatialAutopan1]", "shape", static_cast<double>(Shape::Star5));
+    set("[SpatialAutopan2]", "shape", static_cast<double>(Shape::Corners));
+
+    for (const int frames : {64, 128, 256, 512, 1024}) {
+        const double rate = 44100;
+        std::vector<std::vector<CSAMPLE>> stems(
+                EngineSpatialOutput::kMaxDecks * EngineSpatialOutput::kSlots,
+                std::vector<CSAMPLE>(2 * frames));
+        int frame = 0;
+        std::vector<double> micros;
+        const int callbacks = static_cast<int>(20 * rate / frames); // 20 s
+        for (int c = 0; c < callbacks; ++c) {
+            for (std::size_t s = 0; s < stems.size(); ++s) {
+                for (int f = 0; f < frames; ++f) {
+                    const double t = (frame + f) / rate;
+                    stems[s][2 * f] = static_cast<CSAMPLE>(
+                            0.2 * std::sin(2 * M_PI * (110 + 40 * s) * t));
+                    stems[s][2 * f + 1] = static_cast<CSAMPLE>(
+                            0.2 * std::sin(2 * M_PI * (113 + 40 * s) * t));
+                }
+            }
+            frame += frames;
+            GroupFeatureState tempo;
+            tempo.beat_length = GroupFeatureBeatLength{kBeatSeconds, 1.0};
+            const double beats = frame / (rate * kBeatSeconds);
+            tempo.beat_fraction_buffer_end = beats - std::floor(beats);
+
+            const auto start = std::chrono::steady_clock::now();
+            m_pOutput->beginCallback(frames, mixxx::audio::SampleRate(44100), &tempo, 0);
+            for (int deck = 0; deck < EngineSpatialOutput::kMaxDecks; ++deck) {
+                for (int slot = 0; slot < EngineSpatialOutput::kSlots; ++slot) {
+                    m_pOutput->addSource(deck,
+                            slot,
+                            stems[deck * EngineSpatialOutput::kSlots + slot].data());
+                }
+            }
+            m_pOutput->process(nullptr, frames, mixxx::audio::SampleRate(44100));
+            const auto end = std::chrono::steady_clock::now();
+            if (c >= 10) { // past the first callbacks' warm-up
+                micros.push_back(
+                        std::chrono::duration<double, std::micro>(end - start).count());
+            }
+        }
+        std::sort(micros.begin(), micros.end());
+        const double mean = std::accumulate(micros.begin(), micros.end(), 0.0) / micros.size();
+        const double p99 = micros[micros.size() * 99 / 100];
+        const double worst = micros.back();
+        const double budget = frames / rate * 1e6;
+        std::printf("spatial engine, 12 stems, 12+LF, everything on, %4d frames "
+                    "(%.1f ms): mean %6.0f us (%4.1f%%), p99 %6.0f us (%4.1f%%), "
+                    "worst %6.0f us (%4.1f%%)\n",
+                frames,
+                budget / 1000,
+                mean,
+                100 * mean / budget,
+                p99,
+                100 * p99 / budget,
+                worst,
+                100 * worst / budget);
+        // A generous ceiling: the spatial engine must leave most of the
+        // callback to the decks and their effects.
+        EXPECT_LT(mean, 0.15 * budget) << frames;
+    }
+}
+
+/// Where the spatial engine's time goes: each feature on its own over the
+/// plain bus (12 stems on a 12 + LF ring), at 512 frames.
+TEST_F(SpatialBusTest, PerformanceBreakdown) {
+    likeTheAudioThread();
+    connect(12, true);
+    for (int deck = 0; deck < EngineSpatialOutput::kMaxDecks; ++deck) {
+        for (int slot = 0; slot < EngineSpatialOutput::kSlots; ++slot) {
+            const QString group = EngineSpatialOutput::sourceGroup(deck, slot);
+            set(group, "spatial_fx", 1);
+            set(group, "spatial_orbit", 0.3);
+        }
+    }
+    struct Feature {
+        const char* name;
+        const char* group;
+        const char* key;
+    };
+    const Feature features[] = {
+            {"plain bus", nullptr, nullptr},
+            {"+ even lows", "[Spatial]", "pan_even_lows"},
+            {"+ sharp highs", "[Spatial]", "pan_sharp_highs"},
+            {"+ delay", "[SpatialDelay]", "enabled"},
+            {"+ reverb", "[SpatialReverb]", "enabled"},
+            {"+ headphones", "[Spatial]", "headphone_spatial"},
+            {"+ limiter", "[Spatial]", "limiter_enabled"},
+    };
+    constexpr int frames = 512;
+    constexpr double rate = 44100;
+    std::vector<CSAMPLE> stereo(2 * frames);
+    for (int f = 0; f < frames; ++f) {
+        stereo[2 * f] = static_cast<CSAMPLE>(0.2 * std::sin(f * 0.05));
+        stereo[2 * f + 1] = static_cast<CSAMPLE>(0.2 * std::sin(f * 0.051));
+    }
+    const double budget = frames / rate * 1e6;
+    for (const Feature& feature : features) {
+        for (const Feature& other : features) {
+            if (other.group) {
+                set(other.group, other.key, 0);
+            }
+        }
+        if (feature.group) {
+            set(feature.group, feature.key, 1);
+        }
+        std::vector<double> micros;
+        for (int c = 0; c < 200; ++c) {
+            GroupFeatureState tempo;
+            tempo.beat_length = GroupFeatureBeatLength{kBeatSeconds, 1.0};
+            const double beats = c * frames / (rate * kBeatSeconds);
+            tempo.beat_fraction_buffer_end = beats - std::floor(beats);
+            const auto start = std::chrono::steady_clock::now();
+            m_pOutput->beginCallback(frames, mixxx::audio::SampleRate(44100), &tempo, 0);
+            for (int deck = 0; deck < EngineSpatialOutput::kMaxDecks; ++deck) {
+                for (int slot = 0; slot < EngineSpatialOutput::kSlots; ++slot) {
+                    m_pOutput->addSource(deck, slot, stereo.data());
+                }
+            }
+            m_pOutput->process(nullptr, frames, mixxx::audio::SampleRate(44100));
+            const auto end = std::chrono::steady_clock::now();
+            if (c >= 20) {
+                micros.push_back(
+                        std::chrono::duration<double, std::micro>(end - start).count());
+            }
+        }
+        std::sort(micros.begin(), micros.end());
+        const double median = micros[micros.size() / 2];
+        std::printf("  %-14s median %6.0f us (%4.1f%% of %.1f ms)\n",
+                feature.name,
+                median,
+                100 * median / budget,
+                budget / 1000);
+    }
+}
+
 } // namespace
 
 TEST_F(SpatialBusTest, EvenLowsHoldThePressureBetweenSpeakers) {

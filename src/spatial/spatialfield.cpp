@@ -1,5 +1,6 @@
 #include "spatial/spatialfield.h"
 
+#include <QDataStream>
 #include <QDateTime>
 #include <QMouseEvent>
 #include <QPainter>
@@ -411,6 +412,9 @@ void SpatialField::paintSpeakers(QPainter& p) {
         p.drawText(QRectF(labelAt - QPointF(12, 9), QSizeF(24, 18)), Qt::AlignCenter,
                 QString::number(i + 1));
     }
+}
+
+void SpatialField::paintLfMeter(QPainter& p) {
     if (m_lf) {
         // The LF feed: a meter in the corner.
         const QRectF box(width() - 70, height() - 44, 60, 32);
@@ -471,9 +475,16 @@ void SpatialField::paintPaths(QPainter& p) {
                 path.lineTo(screen);
             }
         }
-        p.setPen(QPen(color, 1.5, Qt::DashLine));
+        // Solid and faint: a dashed antialiased stroke of this length costs
+        // several milliseconds a frame on the GUI thread.
+        // A cosmetic (1 px) pen takes Qt's fast antialiased line path.
+        color.setAlphaF(0.3);
+        QPen pathPen(color, 1);
+        pathPen.setCosmetic(true);
+        p.setPen(pathPen);
         p.setBrush(Qt::NoBrush);
         p.drawPath(path);
+        color.setAlphaF(0.45);
         p.setPen(Qt::NoPen);
         p.setBrush(color);
         for (int k = 0; k < points; ++k) {
@@ -511,6 +522,28 @@ void SpatialField::paintPaths(QPainter& p) {
     }
 }
 
+const QPixmap& SpatialField::glowSprite(int deck, double radius) {
+    const qreal ratio = devicePixelRatioF();
+    const int key = deck * 1000 + static_cast<int>(std::lround(radius * ratio));
+    auto it = m_glows.find(key);
+    if (it == m_glows.end()) {
+        const int side = static_cast<int>(std::ceil(2 * radius * ratio));
+        QPixmap sprite(side, side);
+        sprite.fill(Qt::transparent);
+        QPainter p(&sprite);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QPointF centre(side / 2.0, side / 2.0);
+        QRadialGradient glow(centre, side / 2.0);
+        glow.setColorAt(0, deckColor(deck + 1));
+        glow.setColorAt(1, QColor(0, 0, 0, 0));
+        p.setPen(Qt::NoPen);
+        p.setBrush(glow);
+        p.drawEllipse(centre, side / 2.0, side / 2.0);
+        it = m_glows.insert(key, sprite);
+    }
+    return it.value();
+}
+
 void SpatialField::paintSource(QPainter& p, const Source& source, bool selected) {
     const QPointF position = dotPosition(source);
     const QPointF centre = toScreen(position);
@@ -542,16 +575,16 @@ void SpatialField::paintSource(QPainter& p, const Source& source, bool selected)
         }
     }
 
-    // Level glow
+    // Level glow: the deck's glow sprite, drawn at the level.
     if (source.active && source.level > 0.01) {
-        QRadialGradient glow(centre, dot * 2.2);
-        QColor c = deck;
-        c.setAlphaF(std::min(0.7, source.level));
-        glow.setColorAt(0, c);
-        glow.setColorAt(1, QColor(0, 0, 0, 0));
-        p.setPen(Qt::NoPen);
-        p.setBrush(glow);
-        p.drawEllipse(centre, dot * 2.2, dot * 2.2);
+        const QPixmap& sprite = glowSprite(source.deck, dot * 2.2);
+        const double half = dot * 2.2;
+        p.save();
+        p.setOpacity(std::min(0.7, source.level));
+        p.drawPixmap(QRectF(centre.x() - half, centre.y() - half, 2 * half, 2 * half),
+                sprite,
+                QRectF(sprite.rect()));
+        p.restore();
     }
 
     QColor fill = deck;
@@ -585,8 +618,43 @@ void SpatialField::paintSource(QPainter& p, const Source& source, bool selected)
 
 void SpatialField::paintEvent(QPaintEvent* pEvent) {
     Q_UNUSED(pEvent);
+    QByteArray key;
+    {
+        QDataStream out(&key, QIODevice::WriteOnly);
+        out << size() << devicePixelRatioF() << m_speakers << m_channels << m_headphones;
+        for (int i = 0; i < m_speakers; ++i) {
+            out << m_azimuths[i];
+        }
+        for (int deck = 0; deck < m_decks; ++deck) {
+            out << m_stems[deck] << m_loaded[deck];
+        }
+    }
+    if (key != m_backgroundKey || m_background.isNull()) {
+        const qreal ratio = devicePixelRatioF();
+        m_background = QPixmap(size() * ratio);
+        m_background.setDevicePixelRatio(ratio);
+        QPainter background(&m_background);
+        background.setRenderHint(QPainter::Antialiasing);
+        paintBackground(background);
+        m_backgroundKey = key;
+    }
     QPainter p(this);
+    p.drawPixmap(0, 0, m_background);
     p.setRenderHint(QPainter::Antialiasing);
+    paintLfMeter(p);
+    paintPaths(p);
+    // Inactive first, so playing stems sit on top.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < static_cast<int>(m_sources.size()); ++i) {
+            const Source& source = m_sources[i];
+            if (source.shown && source.active == (pass == 1)) {
+                paintSource(p, source, i == m_selected);
+            }
+        }
+    }
+}
+
+void SpatialField::paintBackground(QPainter& p) {
     p.fillRect(rect(), kWindow);
     paintContainer(p, QRectF(rect()).adjusted(1, 1, -1, -1), kDim);
 
@@ -619,14 +687,4 @@ void SpatialField::paintEvent(QPaintEvent* pEvent) {
 
     paintLanes(p);
     paintSpeakers(p);
-    paintPaths(p);
-    // Inactive first, so playing stems sit on top.
-    for (int pass = 0; pass < 2; ++pass) {
-        for (int i = 0; i < static_cast<int>(m_sources.size()); ++i) {
-            const Source& source = m_sources[i];
-            if (source.shown && source.active == (pass == 1)) {
-                paintSource(p, source, i == m_selected);
-            }
-        }
-    }
 }

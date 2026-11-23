@@ -4,18 +4,22 @@
 #include <QComboBox>
 #include <QLabel>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QSpinBox>
 #include <QFontDatabase>
 #include <QImage>
 #include <QPixmap>
 #include <QTemporaryDir>
 #include <QTest>
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "control/controlobject.h"
 #include "engine/effects/groupfeaturestate.h"
 #include "engine/spatial/enginespatialoutput.h"
 #include "preferences/dialog/dlgprefspatial.h"
+#include "spatial/spatialfield.h"
 #include "spatial/spatialpanels.h"
 #include "spatial/spatialpresets.h"
 #include "spatial/spatialwindow.h"
@@ -359,6 +363,98 @@ TEST_F(SpatialWindowTest, OlderDelayAndReverbPresetsMoveIntoTheFxList) {
     ASSERT_GE(index, 0);
     bank.apply(index, QString());
     EXPECT_EQ(ControlObject::get(ConfigKey("[SpatialDelay]", "feedback")), 0.25);
+}
+
+/// Performance of the window on the GUI thread, which it shares with the
+/// waveforms: each poll (60 a second) with everything moving, and the paint
+/// that follows. Prints the cost per frame against the 16.7 ms frame.
+TEST_F(SpatialWindowTest, PerformanceOfAFrameWithEverythingMoving) {
+    set("[Spatial]", "speaker_count", 6);
+    set("[Spatial]", "lf_enabled", 1);
+    for (int deck = 0; deck < 2; ++deck) {
+        for (int slot = 0; slot < 3; ++slot) {
+            const QString group = EngineSpatialOutput::sourceGroup(deck, slot);
+            set(group, "spatial_fx", 1);
+            set(group, "spatial_autopan", (deck + slot) % 2);
+            set(group, "spatial_autopan_unit", 1 + deck % 2);
+            set(group, "spatial_orbit", 0.4);
+        }
+    }
+    set("[SpatialAutopan1]", "shape", 4);
+    set("[SpatialAutopan2]", "shape", 3);
+    std::vector<CSAMPLE> stereo(2 * 735);
+    GroupFeatureState tempo;
+    tempo.beat_length = GroupFeatureBeatLength{0.5, 1};
+    int callback = 0;
+    // One engine callback per GUI frame (16.7 ms at 44.1 kHz), with a
+    // changing level, so the meters and every dot move each frame.
+    auto runEngine = [&]() {
+        ++callback;
+        for (std::size_t i = 0; i < stereo.size(); ++i) {
+            stereo[i] = static_cast<CSAMPLE>(
+                    (0.2 + 0.2 * std::sin(callback * 0.3)) * std::sin(i * 0.05));
+        }
+        const double beats = callback * 735 / 22050.0;
+        tempo.beat_fraction_buffer_end = beats - std::floor(beats);
+        m_pOutput->beginCallback(735, mixxx::audio::SampleRate(44100), &tempo, 0);
+        for (int deck = 0; deck < 2; ++deck) {
+            for (int slot = 0; slot < 3; ++slot) {
+                m_pOutput->addSource(deck, slot, stereo.data());
+            }
+        }
+        m_pOutput->process(nullptr, 735, mixxx::audio::SampleRate(44100));
+    };
+
+    for (int layout = 1; layout >= 0; --layout) {
+        config()->setValue(ConfigKey("[SpatialWindow]", "layout"), layout);
+        config()->setValue(ConfigKey("[SpatialWindow]", "tab"), 0);
+        // Shown on the offscreen platform, so Qt repaints only what changed,
+        // as it does on screen.
+        SpatialWindow window(config(), nullptr, nullptr);
+        window.resize(1920, 1080);
+        window.show();
+        QCoreApplication::processEvents();
+        QWidget* pField = window.findChild<SpatialField*>();
+        ASSERT_NE(pField, nullptr);
+
+        constexpr int kFrames = 120;
+        double pollMs = 0, repaintMs = 0, worstMs = 0, fieldMs = 0, windowMs = 0;
+        for (int frame = 0; frame < kFrames + 5; ++frame) {
+            runEngine();
+            QElapsedTimer timer;
+            timer.start();
+            QMetaObject::invokeMethod(&window, "slotPoll", Qt::DirectConnection);
+            const double poll = timer.nsecsElapsed() / 1e6;
+            timer.restart();
+            QCoreApplication::processEvents();
+            const double repaint = timer.nsecsElapsed() / 1e6;
+            // For reference: the room view alone, and the whole window.
+            timer.restart();
+            const QPixmap field = pField->grab();
+            const double paintField = timer.nsecsElapsed() / 1e6;
+            timer.restart();
+            const QPixmap whole = window.grab();
+            const double paintWindow = timer.nsecsElapsed() / 1e6;
+            if (frame >= 5) {
+                pollMs += poll;
+                repaintMs += repaint;
+                worstMs = std::max(worstMs, poll + repaint);
+                fieldMs += paintField;
+                windowMs += paintWindow;
+            }
+        }
+        std::printf("spatial window, %s, 1920x1080, everything moving: poll %.2f ms + "
+                    "repaint %.2f ms a frame (worst %.2f ms) of 16.7 ms; for reference "
+                    "the room view alone %.2f ms, the whole window %.2f ms\n",
+                layout == 1 ? "Basic" : "Advanced",
+                pollMs / kFrames,
+                repaintMs / kFrames,
+                worstMs,
+                fieldMs / kFrames,
+                windowMs / kFrames);
+        // The waveforms share this thread: leave them most of the frame.
+        EXPECT_LT((pollMs + repaintMs) / kFrames, 8.0) << layout;
+    }
 }
 
 } // namespace

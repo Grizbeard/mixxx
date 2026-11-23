@@ -114,13 +114,21 @@ class SpatialTopBar : public QWidget {
         m_passthrough = m_pPassthrough->get() > 0;
         m_headphones = m_pHeadphones->get() > 0;
         out << m_headphones << m_beat << m_channels << m_speakers << m_lf << m_limiter << m_passthrough;
+        QByteArray meters;
+        QDataStream metersOut(&meters, QIODevice::WriteOnly);
         for (int c = 0; c < mixxx::spatial::kMaxOutputChannels; ++c) {
             m_vu[c] = std::round(m_pVu[c]->get() * 32) / 32;
-            out << m_vu[c];
+            metersOut << m_vu[c];
         }
         if (state != m_state) {
             m_state = state;
+            m_meters = meters;
             update();
+        } else if (meters != m_meters) {
+            // Only the levels moved: repaint just the meters, not the
+            // buttons on the bar.
+            m_meters = meters;
+            update(m_metersRect.toAlignedRect());
         }
     }
 
@@ -157,6 +165,7 @@ class SpatialTopBar : public QWidget {
             const int shown = m_speakers + (m_lf ? 1 : 0);
             // Narrower meters for bigger rings, so the bar keeps its width.
             const double pitch = shown > 8 ? 24 : 30;
+            m_metersRect = QRectF(x - 6, 0, shown * pitch + 4, height());
             for (int c = 0; c < shown; ++c) {
                 const QRectF well(x + c * pitch, 10, pitch - 8, height() - 30);
                 p.setPen(QPen(kBorderDark, 1));
@@ -196,6 +205,8 @@ class SpatialTopBar : public QWidget {
     SpatialActionButton* m_pBasic;
     SpatialActionButton* m_pAdvanced;
     QByteArray m_state;
+    QByteArray m_meters;
+    QRectF m_metersRect;
     int m_beat = 0;
     int m_channels = 0;
     int m_speakers = 0;
