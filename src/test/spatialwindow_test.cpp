@@ -1,7 +1,10 @@
 #include <gtest/gtest.h>
 
 #include <QApplication>
+#include <QComboBox>
+#include <QLabel>
 #include <QDir>
+#include <QSpinBox>
 #include <QFontDatabase>
 #include <QImage>
 #include <QPixmap>
@@ -142,6 +145,62 @@ TEST_F(SpatialWindowTest, RendersATwelveSpeakerRing) {
         path = qEnvironmentVariable("SPATIAL_SCREENSHOT");
         EXPECT_TRUE(page.grab().toImage().save(
                 path.replace(QStringLiteral(".png"), QStringLiteral("_prefs12.png"))));
+    }
+    m_pOutput->onOutputDisconnected(output);
+}
+
+TEST_F(SpatialWindowTest, TheOutputListFollowsTheRing) {
+    const AudioOutput output(
+            AudioPath::AudioPathType::Spatial, 0, mixxx::audio::ChannelCount(13));
+    m_pOutput->onOutputConnected(output);
+    set("[Spatial]", "speaker_count", 6);
+    set("[Spatial]", "lf_enabled", 1);
+    set("[Spatial]", "routing_custom", 0);
+    DlgPrefSpatial page(nullptr, config());
+    // The routing drop-downs: one per output, each starting with "nothing".
+    const auto sources = [&page] {
+        QList<QComboBox*> combos;
+        for (QComboBox* pCombo : page.findChildren<QComboBox*>()) {
+            if (pCombo->count() > 0 && pCombo->itemData(0).toInt() == 0 &&
+                    pCombo->itemText(0) == QStringLiteral("\u2014")) {
+                combos.append(pCombo);
+            }
+        }
+        return combos;
+    };
+    ASSERT_EQ(sources().size(), 13);
+    // Nothing, 6 speakers, LF; output 7 carries the LF by default.
+    EXPECT_EQ(sources()[0]->count(), 8);
+    EXPECT_EQ(sources()[6]->currentData().toInt(), mixxx::spatial::kLfSource);
+    // Changing the ring on the page rebuilds the list straight away.
+    auto* pSpeakers = page.findChildren<QSpinBox*>().first();
+    pSpeakers->setValue(10);
+    EXPECT_EQ(sources()[0]->count(), 12);
+    EXPECT_EQ(sources()[9]->currentData().toInt(), 10);
+    EXPECT_EQ(sources()[10]->currentData().toInt(), mixxx::spatial::kLfSource);
+    // Choosing a source switches to custom routing, keeping the others.
+    QComboBox* pFirst = sources()[0];
+    pFirst->setCurrentIndex(pFirst->findData(mixxx::spatial::kLfSource));
+    emit pFirst->activated(pFirst->currentIndex());
+    EXPECT_EQ(ControlObject::get(ConfigKey("[Spatial]", "routing_custom")), 1);
+    EXPECT_EQ(ControlObject::get(ConfigKey("[Spatial]", "output_1_source")),
+            mixxx::spatial::kLfSource);
+    EXPECT_EQ(ControlObject::get(ConfigKey("[Spatial]", "output_2_source")), 2);
+    // Speaker 1 now goes nowhere, and the page says so.
+    bool warned = false;
+    for (QLabel* pLabel : page.findChildren<QLabel*>()) {
+        warned = warned || (pLabel->text().contains(QStringLiteral("speaker 1")) &&
+                                   !pLabel->isHidden());
+    }
+    EXPECT_TRUE(warned);
+    QString path = qEnvironmentVariable("SPATIAL_SCREENSHOT");
+    if (!path.isEmpty()) {
+        page.setAttribute(Qt::WA_DontShowOnScreen);
+        page.resize(900, 1900);
+        page.show();
+        QCoreApplication::processEvents();
+        EXPECT_TRUE(page.grab().toImage().save(
+                path.replace(QStringLiteral(".png"), QStringLiteral("_routing.png"))));
     }
     m_pOutput->onOutputDisconnected(output);
 }

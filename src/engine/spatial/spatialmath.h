@@ -17,6 +17,18 @@ constexpr int kMaxSpeakers = 12;
 constexpr int kMinSpeakers = 3;
 /// Output channels: every speaker, then the LF feed.
 constexpr int kMaxOutputChannels = kMaxSpeakers + 1;
+
+/// Output routing: what an output channel carries, as a source code:
+/// 0 nothing, 1..kMaxSpeakers that speaker, kLfSource the LF feed.
+constexpr int kLfSource = kMaxSpeakers + 1;
+
+/// The default routing: the speakers in order, then the LF feed.
+inline int defaultOutputSource(int channel, int speakers, bool lf) {
+    if (channel < speakers) {
+        return channel + 1;
+    }
+    return lf && channel == speakers ? kLfSource : 0;
+}
 constexpr double kPi = 3.14159265358979323846;
 
 struct Point {

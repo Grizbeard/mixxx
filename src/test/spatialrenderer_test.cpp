@@ -602,6 +602,44 @@ TEST_F(SpatialBusTest, OnlyFxStemsFeedTheUnit) {
     EXPECT_GT(echoes(), 1e-3);
 }
 
+TEST_F(SpatialBusTest, OutputsCarryWhateverTheyAreRoutedTo) {
+    connect(6, true);
+    // Speaker 3 alone carries this stem (width 0 at 90 degrees).
+    set("[Channel1_Stem1]", "spatial_azimuth", 90);
+    set("[Channel1_Stem1]", "spatial_width", 0);
+    // Custom routing: outputs 1 and 3 swapped, speaker 3 also on output 4,
+    // output 5 silent, LF on output 7 as before.
+    set("[Spatial]", "routing_custom", 1);
+    const int sources[] = {3, 2, 1, 3, 0, 6, kLfSource};
+    for (int c = 0; c < 7; ++c) {
+        ControlObject::set(ConfigKey(QStringLiteral("[Spatial]"),
+                                   QStringLiteral("output_%1_source").arg(c + 1)),
+                sources[c]);
+    }
+    const auto out = run(5, 0, sines(440, 440, 0.5));
+    const double level = M_SQRT1_2 * 1.0 / M_SQRT2;
+    EXPECT_NEAR(rmsOf(out[0], kFrames), level, 3e-3);
+    EXPECT_NEAR(rmsOf(out[3], kFrames), level, 3e-3);
+    for (int c : {1, 2, 4, 5}) {
+        EXPECT_LT(rmsOf(out[c]), 1e-6) << "output " << c + 1;
+    }
+    // The meters are per speaker, wherever it is routed.
+    EXPECT_GT(ControlObject::get(ConfigKey("[Spatial]", "vu_meter_3")), 0.3);
+    EXPECT_EQ(ControlObject::get(ConfigKey("[Spatial]", "vu_meter_1")), 0);
+    EXPECT_EQ(ControlObject::get(ConfigKey("[Spatial]", "lf_routed")), 1);
+    // No output for the LF: it is not routed.
+    ControlObject::set(ConfigKey("[Spatial]", "output_7_source"), 0);
+    run(2, 0, sines(440, 440, 0.5));
+    EXPECT_EQ(ControlObject::get(ConfigKey("[Spatial]", "lf_routed")), 0);
+    // Back to the default: speakers in order, then LF.
+    set("[Spatial]", "routing_custom", 0);
+    const auto plain = run(5, 0, sines(440, 440, 0.5));
+    // (From the second callback: the limiter's look-ahead still holds the
+    // last 1.5 ms of the old routing.)
+    EXPECT_NEAR(rmsOf(plain[2], kFrames), level, 3e-3);
+    EXPECT_LT(rmsOf(plain[0], kFrames), 1e-6);
+}
+
 TEST_F(SpatialBusTest, TheLfFeedDoesNotDependOnPosition) {
     connect(6, true);
     set("[Spatial]", "lf_crossover_hz", 100);

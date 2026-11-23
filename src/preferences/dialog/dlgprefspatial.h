@@ -57,7 +57,14 @@ class DlgPrefSpatial : public DlgPreferencePage {
     QCheckBox* bindCheckBox(const QString& key, const QString& text);
     void refreshAlignment();
     void stopTest();
-    QString roleOfChannel(int channel) const;
+    /// Speakers the engine plays: the ring, up to the output's channels.
+    int activeSpeakers() const;
+    /// What output channel `channel` carries (a source code, see
+    /// defaultOutputSource), with sources the ring doesn't have as 0.
+    int sourceOf(int channel) const;
+    void setSource(int channel, int source);
+    /// Names any speaker, or the LF, that no output carries.
+    void updateRoutingWarning();
 
     const UserSettingsPointer m_pConfig;
 
@@ -72,6 +79,8 @@ class DlgPrefSpatial : public DlgPreferencePage {
     std::unique_ptr<ControlProxy> m_pTestLevelDb;
     std::unique_ptr<ControlProxy> m_pMainPassthrough;
     std::unique_ptr<ControlProxy> m_pLayoutCustom;
+    std::unique_ptr<ControlProxy> m_pRoutingCustom;
+    QList<std::shared_ptr<ControlProxy>> m_outputSources;
     QList<QList<QWidget*>> m_speakerRows; // name, angle, trim, delay
     QList<std::function<void()>> m_alignmentRefresh;
 
@@ -86,6 +95,8 @@ class DlgPrefSpatial : public DlgPreferencePage {
     QGridLayout* m_pChannelGrid;
     QButtonGroup* m_pTestButtons;
     QPushButton* m_pWalk;
+    QPushButton* m_pDefaultRouting;
+    QLabel* m_pRoutingWarning;
     QList<QWidget*> m_channelWidgets;
 
     QTimer m_walkTimer;

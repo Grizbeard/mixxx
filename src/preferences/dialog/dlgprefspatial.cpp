@@ -13,6 +13,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <cmath>
 
 #include "control/controlproxy.h"
@@ -47,6 +48,11 @@ DlgPrefSpatial::DlgPrefSpatial(QWidget* pParent, UserSettingsPointer pConfig)
     m_pTestFrequency = proxy("test_frequency");
     m_pTestLevelDb = proxy("test_level_db");
     m_pMainPassthrough = proxy("main_passthrough");
+    m_pRoutingCustom = proxy("routing_custom");
+    for (int c = 0; c < mixxx::spatial::kMaxOutputChannels; ++c) {
+        m_outputSources.append(std::make_shared<ControlProxy>(
+                kGroup, QStringLiteral("output_%1_source").arg(c + 1), this));
+    }
 
     // Status: is a Spatial output assigned at all?
     m_pStatus = new QLabel;
@@ -55,7 +61,7 @@ DlgPrefSpatial::DlgPrefSpatial(QWidget* pParent, UserSettingsPointer pConfig)
     // The ring.
     m_pSpeakers = new QSpinBox;
     m_pSpeakers->setRange(mixxx::spatial::kMinSpeakers, mixxx::spatial::kMaxSpeakers);
-    m_pLf = new QCheckBox(tr("The channel after the speakers carries the LF (sub) feed"));
+    m_pLf = new QCheckBox(tr("LF (sub) feed: by default on the channel after the speakers"));
     m_pCrossover = new QSpinBox;
     m_pCrossover->setRange(40, 200);
     m_pCrossover->setSuffix(tr(" Hz"));
@@ -66,18 +72,36 @@ DlgPrefSpatial::DlgPrefSpatial(QWidget* pParent, UserSettingsPointer pConfig)
     pRingForm->addRow(QString(), m_pLf);
     pRingForm->addRow(tr("LF crossover:"), m_pCrossover);
 
-    // One row per channel of the output, with a test button.
+    // One row per channel of the output: what it carries, and a test button.
     auto* pChannels = new QGroupBox(tr("Channels"));
     auto* pChannelsLayout = new QVBoxLayout(pChannels);
+    auto* pChannelsHelp = new QLabel(tr("Choose what each output carries. A speaker can go to "
+                                        "more than one output; an output set to \u2014 stays "
+                                        "silent."));
+    pChannelsHelp->setWordWrap(true);
+    pChannelsLayout->addWidget(pChannelsHelp);
+    m_pRoutingWarning = new QLabel;
+    m_pRoutingWarning->setWordWrap(true);
+    m_pRoutingWarning->setStyleSheet(QStringLiteral("color: #c03020; font-weight: bold;"));
+    m_pRoutingWarning->hide();
+    pChannelsLayout->addWidget(m_pRoutingWarning);
     m_pChannelGrid = new QGridLayout;
+    m_pChannelGrid->setColumnStretch(3, 1);
     pChannelsLayout->addLayout(m_pChannelGrid);
     m_pTestButtons = new QButtonGroup(this);
     m_pTestButtons->setExclusive(false); // so a running test can be clicked off
     m_pWalk = new QPushButton(tr("Walk the ring"));
     m_pWalk->setCheckable(true);
     m_pWalk->setToolTip(tr("Play the test signal on each speaker in turn, then the LF."));
+    m_pDefaultRouting = new QPushButton(tr("Default routing"));
+    m_pDefaultRouting->setToolTip(tr("The speakers in order, then the LF feed."));
+    connect(m_pDefaultRouting, &QPushButton::clicked, this, [this]() {
+        m_pRoutingCustom->set(0);
+        slotRebuildChannels();
+    });
     auto* pWalkRow = new QHBoxLayout;
     pWalkRow->addWidget(m_pWalk);
+    pWalkRow->addWidget(m_pDefaultRouting);
     pWalkRow->addStretch(1);
     pChannelsLayout->addLayout(pWalkRow);
 
@@ -125,11 +149,15 @@ DlgPrefSpatial::DlgPrefSpatial(QWidget* pParent, UserSettingsPointer pConfig)
     pLayout->addStretch(1);
 
     // Widgets drive the controls directly; there is nothing to apply later.
+    // A proxy is not told of its own changes, so these rebuild the channel
+    // list themselves.
     connect(m_pSpeakers, &QSpinBox::valueChanged, this, [this](int value) {
         m_pSpeakerCount->set(value);
+        slotRebuildChannels();
     });
     connect(m_pLf, &QCheckBox::toggled, this, [this](bool checked) {
         m_pLfEnabled->set(checked ? 1 : 0);
+        slotRebuildChannels();
     });
     connect(m_pCrossover, &QSpinBox::valueChanged, this, [this](int value) {
         m_pLfCrossover->set(value);
@@ -353,22 +381,39 @@ DlgPrefSpatial::~DlgPrefSpatial() {
     stopTest();
 }
 
-QString DlgPrefSpatial::roleOfChannel(int channel) const {
+int DlgPrefSpatial::activeSpeakers() const {
+    const int count = std::clamp(static_cast<int>(std::lround(m_pSpeakerCount->get())),
+            mixxx::spatial::kMinSpeakers,
+            mixxx::spatial::kMaxSpeakers);
     const int channels = static_cast<int>(m_pChannelCount->get());
-    const int speakers = std::min(static_cast<int>(std::lround(m_pSpeakerCount->get())), channels);
-    if (channel < speakers) {
-        if (channel == 0) {
-            return tr("Speaker 1 (front left)");
-        }
-        if (channel == 1) {
-            return tr("Speaker 2 (front right)");
-        }
-        return tr("Speaker %1").arg(channel + 1);
+    return channels > 0 ? std::min(count, channels) : count;
+}
+
+int DlgPrefSpatial::sourceOf(int channel) const {
+    const int speakers = activeSpeakers();
+    const bool lf = m_pLfEnabled->toBool();
+    const int source = m_pRoutingCustom->toBool() && channel < m_outputSources.size()
+            ? static_cast<int>(std::lround(m_outputSources[channel]->get()))
+            : mixxx::spatial::defaultOutputSource(channel, speakers, lf);
+    if (source >= 1 && source <= speakers) {
+        return source;
     }
-    if (channel == speakers && m_pLfEnabled->toBool()) {
-        return tr("LF (sub)");
+    return source == mixxx::spatial::kLfSource && lf ? source : 0;
+}
+
+void DlgPrefSpatial::setSource(int channel, int source) {
+    if (!m_pRoutingCustom->toBool()) {
+        // Start the custom routing from what plays now.
+        const int speakers = activeSpeakers();
+        const bool lf = m_pLfEnabled->toBool();
+        for (int c = 0; c < m_outputSources.size(); ++c) {
+            m_outputSources[c]->set(mixxx::spatial::defaultOutputSource(c, speakers, lf));
+        }
+        m_pRoutingCustom->set(1);
     }
-    return tr("unused");
+    if (channel >= 0 && channel < m_outputSources.size()) {
+        m_outputSources[channel]->set(source);
+    }
 }
 
 void DlgPrefSpatial::slotRebuildChannels() {
@@ -384,32 +429,91 @@ void DlgPrefSpatial::slotRebuildChannels() {
 
     const int channels = static_cast<int>(m_pChannelCount->get());
     const int base = static_cast<int>(m_pChannelBase->get());
+    const int speakers = activeSpeakers();
+    const int ring = static_cast<int>(std::lround(m_pSpeakerCount->get()));
     if (channels <= 0) {
         m_pStatus->setText(tr("<b>No sound-card channels are assigned to the Spatial output.</b> "
                               "Under Sound Hardware, choose a device and channels for "
                               "\"Spatial\" in the Output list: one channel per speaker, plus one for "
                               "the LF feed (for example Channels 1 - 7 for six speakers and LF)."));
     } else {
-        m_pStatus->setText(tr("Spatial output: %1 channels, sound-card channels %2 to %3.")
-                                   .arg(channels)
-                                   .arg(base + 1)
-                                   .arg(base + channels));
+        QString status = tr("Spatial output: %1 channels, sound-card channels %2 to %3.")
+                                 .arg(channels)
+                                 .arg(base + 1)
+                                 .arg(base + channels);
+        if (ring > channels) {
+            status += QStringLiteral(" <b>") +
+                    tr("The ring has %1 speakers but the output only %2 channels: speakers "
+                       "%3 to %1 are not played. Assign more channels under Sound Hardware.")
+                            .arg(ring)
+                            .arg(channels)
+                            .arg(channels + 1) +
+                    QStringLiteral("</b>");
+        }
+        m_pStatus->setText(status);
     }
     m_pWalk->setEnabled(channels > 0);
+    m_pDefaultRouting->setEnabled(channels > 0 && m_pRoutingCustom->toBool());
 
     refreshAlignment();
 
+    const bool lf = m_pLfEnabled->toBool();
     for (int channel = 0; channel < channels; ++channel) {
         auto* pChannelLabel = new QLabel(tr("Output %1").arg(base + channel + 1));
-        auto* pRoleLabel = new QLabel(roleOfChannel(channel));
+        auto* pSource = new QComboBox;
+        pSource->addItem(QStringLiteral("\u2014"), 0);
+        for (int speaker = 1; speaker <= speakers; ++speaker) {
+            pSource->addItem(speaker == 1   ? tr("Speaker 1 (front left)")
+                            : speaker == 2 ? tr("Speaker 2 (front right)")
+                                           : tr("Speaker %1").arg(speaker),
+                    speaker);
+        }
+        if (lf) {
+            pSource->addItem(tr("LF (sub)"), mixxx::spatial::kLfSource);
+        }
+        pSource->setCurrentIndex(std::max(0, pSource->findData(sourceOf(channel))));
+        connect(pSource, &QComboBox::activated, this, [this, pSource, channel](int index) {
+            stopTest();
+            setSource(channel, pSource->itemData(index).toInt());
+            m_pDefaultRouting->setEnabled(true);
+            updateRoutingWarning();
+        });
         auto* pTestButton = new QPushButton(tr("Test"));
         pTestButton->setCheckable(true);
         m_pChannelGrid->addWidget(pChannelLabel, channel, 0);
-        m_pChannelGrid->addWidget(pRoleLabel, channel, 1);
+        m_pChannelGrid->addWidget(pSource, channel, 1);
         m_pChannelGrid->addWidget(pTestButton, channel, 2);
         m_pTestButtons->addButton(pTestButton, channel);
-        m_channelWidgets << pChannelLabel << pRoleLabel << pTestButton;
+        m_channelWidgets << pChannelLabel << pSource << pTestButton;
     }
+    updateRoutingWarning();
+}
+
+void DlgPrefSpatial::updateRoutingWarning() {
+    const int channels = static_cast<int>(m_pChannelCount->get());
+    QStringList missing;
+    if (channels > 0) {
+        const auto routed = [&](int source) {
+            for (int channel = 0; channel < channels; ++channel) {
+                if (sourceOf(channel) == source) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const int speakers = activeSpeakers();
+        for (int speaker = 1; speaker <= speakers; ++speaker) {
+            if (!routed(speaker)) {
+                missing.append(tr("speaker %1").arg(speaker));
+            }
+        }
+        if (m_pLfEnabled->toBool() && !routed(mixxx::spatial::kLfSource)) {
+            missing.append(tr("the LF feed"));
+        }
+    }
+    m_pRoutingWarning->setText(
+            tr("Not on any output, so not heard in the room: %1.").arg(missing.join(QStringLiteral(", "))));
+    m_pRoutingWarning->setVisible(!missing.isEmpty());
 }
 
 void DlgPrefSpatial::slotTestToggled(int channel, bool checked) {
@@ -431,17 +535,22 @@ void DlgPrefSpatial::slotTestToggled(int channel, bool checked) {
 
 void DlgPrefSpatial::slotWalkStep() {
     const int channels = static_cast<int>(m_pChannelCount->get());
-    // Walk the speakers, then the LF; unused channels are skipped.
-    int used = std::min(static_cast<int>(std::lround(m_pSpeakerCount->get())), channels);
-    if (m_pLfEnabled->toBool() && used < channels) {
-        ++used;
+    // Walk the speakers in order, then the LF, wherever each is routed;
+    // outputs carrying nothing are skipped.
+    QList<int> order;
+    for (int source = 1; source <= mixxx::spatial::kLfSource; ++source) {
+        for (int channel = 0; channel < channels; ++channel) {
+            if (sourceOf(channel) == source) {
+                order.append(channel);
+            }
+        }
     }
-    if (used <= 0) {
+    if (order.isEmpty()) {
         stopTest();
         return;
     }
-    m_walkChannel = (m_walkChannel + 1) % used;
-    if (QAbstractButton* pButton = m_pTestButtons->button(m_walkChannel)) {
+    m_walkChannel = (m_walkChannel + 1) % order.size();
+    if (QAbstractButton* pButton = m_pTestButtons->button(order[m_walkChannel])) {
         pButton->setChecked(true); // also sets test_channel
     }
 }

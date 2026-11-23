@@ -43,13 +43,20 @@ class SpatialReverb;
 ///   speaker_count     3-12 speakers on the ring (persisted)
 ///   layout_custom     0 = default angles for the count, 1 = speaker_N_azimuth
 ///   speaker_N_azimuth / _gain_db / _delay_ms   N = 1..12 (persisted)
-///   lf_enabled        the channel after the speakers carries LF (persisted)
+///   lf_enabled        render the LF feed (persisted)
+///   routing_custom    0 = default routing (speakers in order, then LF on the
+///                     next channel), 1 = output_N_source (persisted)
+///   output_N_source   N = 1..13, what output channel N carries: 0 nothing,
+///                     1..12 that speaker, 13 the LF feed; a speaker may
+///                     feed several outputs (persisted)
+///   lf_routed         read-only: some output carries the LF feed
 ///   lf_crossover_hz   LR4 crossover, 40-200 Hz (persisted)
 ///   mains_highpass    high-pass the speakers at the crossover (persisted)
 ///   lf_gain_db, lf_delay_ms, lf_invert   LF trims (persisted)
 ///   limiter_enabled, limiter_ceiling_db  linked output limiter (persisted)
 ///   limiter_reduction_db   read-only: current gain reduction
-///   vu_meter_N        read-only: peak of output channel N (1-based)
+///   vu_meter_N        read-only: peak of speaker N (1-based), then the LF
+///                     feed at speaker_count + 1, wherever they are routed
 ///   beat              read-only: the spatial clock, in beats
 ///   test_channel, test_signal, test_frequency, test_level_db,
 ///   main_passthrough  as in phase 1
@@ -140,7 +147,9 @@ class EngineSpatialOutput : public AudioSource {
     CSAMPLE nextTestSample(double sampleRate);
     void updateLayout();
     void updateFilters(double sampleRate);
-    void renderBus(std::size_t frames, int speakers, int lfChannel, int channels);
+    /// Fills m_route for `channels` outputs; returns whether one carries LF.
+    bool updateRouting(int channels, int speakers);
+    void renderBus(std::size_t frames, int speakers, bool lf, int channels);
     void runLimiter(CSAMPLE* pOut, std::size_t frames, int channels, double sampleRate);
 
     mixxx::SampleBuffer m_buffer;
@@ -154,6 +163,9 @@ class EngineSpatialOutput : public AudioSource {
     std::array<std::unique_ptr<ControlPotmeter>, kMaxSpeakers> m_pSpeakerGainDb;
     std::array<std::unique_ptr<ControlPotmeter>, kMaxSpeakers> m_pSpeakerDelayMs;
     std::unique_ptr<ControlPushButton> m_pLfEnabled;
+    std::unique_ptr<ControlPushButton> m_pRoutingCustom;
+    std::array<std::unique_ptr<ControlPotmeter>, kMaxChannels> m_pOutputSource;
+    std::unique_ptr<ControlObject> m_pLfRouted;
     std::unique_ptr<ControlPotmeter> m_pLfCrossover;
     std::unique_ptr<ControlPushButton> m_pMainsHighpass;
     std::unique_ptr<ControlPotmeter> m_pLfGainDb;
@@ -215,6 +227,10 @@ class EngineSpatialOutput : public AudioSource {
     std::array<float, kMaxSpeakers + 1> m_trimGain{};
     Limiter m_limiter;
     std::array<float, kMaxChannels> m_vuPeak{};
+    // Per output channel: the speaker it carries, kLfIndex, or -1 (nothing).
+    static constexpr int kLfIndex = kMaxSpeakers;
+    std::array<int, kMaxChannels> m_route{};
+    bool m_lfRouted = false;
 
     int m_testActiveChannel = -1; // channel the test is fading on
     CSAMPLE_GAIN m_testGain = 0;  // current test gain, ramped per callback

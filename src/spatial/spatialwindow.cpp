@@ -43,7 +43,7 @@ class SpatialTopBar : public QWidget {
         m_pBeat = makePoll(spatial, "beat");
         m_pChannels = makePoll(spatial, "channel_count");
         m_pSpeakers = makePoll(spatial, "speaker_count");
-        m_pLf = makePoll(spatial, "lf_enabled");
+        m_pLf = makePoll(spatial, "lf_routed");
         m_pLimiter = makePoll(spatial, "limiter_reduction_db");
         m_pPassthrough = makePoll(spatial, "main_passthrough");
         m_pHeadphones = makePoll(spatial, "headphone_spatial");
@@ -97,7 +97,7 @@ class SpatialTopBar : public QWidget {
         m_channels = static_cast<int>(m_pChannels->get());
         m_speakers = std::min(static_cast<int>(std::lround(m_pSpeakers->get())),
                 std::max(m_channels, 0));
-        m_lf = m_pLf->get() > 0 && m_speakers < m_channels;
+        m_lf = m_pLf->get() > 0;
         m_limiter = std::round(m_pLimiter->get() * 2) / 2;
         m_passthrough = m_pPassthrough->get() > 0;
         m_headphones = m_pHeadphones->get() > 0;

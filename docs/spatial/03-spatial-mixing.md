@@ -157,7 +157,11 @@ stem dry ──► × (D/W: 1 − MIX, D+W: 1) ──► speakers
 ## 6. Room setup (Preferences → Spatial Audio)
 
 - **Ring:** speaker count (3–12), LF on/off, crossover.
-  - The Spatial output needs one sound-card channel per speaker, plus one for the LF feed, which is always the channel after the last speaker.
+  - The Spatial output needs one sound-card channel per speaker, plus one for the LF feed. By default the speakers go out in order and the LF on the channel after the last speaker.
+- **Channels (routing):** each output channel of the Spatial output has a drop-down choosing what it carries: a speaker, the LF feed, or nothing (—). Choosing one switches to custom routing (`routing_custom`, with `output_N_source`: 0 nothing, 1–12 a speaker, 13 LF); **Default routing** goes back to speakers in order, then LF.
+  - A speaker may go to more than one output (for example a fill speaker); a red line names any speaker, or the LF, that no output carries.
+  - The list follows the ring: changing the speaker count or the LF switch rebuilds it at once.
+  - **Test** buttons test each output; **Walk the ring** visits speaker 1, 2, … then the LF, wherever each is routed. The meters in the window are per speaker, wherever it is routed.
   - On the XR18 there are 8 line outputs (Aux 1–6, Main L/R), so it can feed up to 7 speakers plus LF. Bigger rings need an interface with more outputs.
   - The reverb's level is scaled with the speaker count, so its balance against the dry stems stays the same on any ring.
 - **Room alignment:**

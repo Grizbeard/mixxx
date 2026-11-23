@@ -60,7 +60,7 @@ SpatialField::SpatialField(int decks, QWidget* pParent)
     m_pSpeakerCount = makePoll(spatial, "speaker_count");
     m_pLayoutCustom = makePoll(spatial, "layout_custom");
     m_pChannelCount = makePoll(spatial, "channel_count");
-    m_pLfEnabled = makePoll(spatial, "lf_enabled");
+    m_pLfEnabled = makePoll(spatial, "lf_routed");
     m_pHeadphones = makePoll(spatial, "headphone_spatial");
     for (int i = 0; i < mixxx::spatial::kMaxSpeakers; ++i) {
         m_pSpeakerAzimuth[i] = makePoll(spatial, QStringLiteral("speaker_%1_azimuth").arg(i + 1));
@@ -141,7 +141,7 @@ void SpatialField::poll() {
     if (m_channels > 0) {
         m_speakers = std::min(m_speakers, m_channels);
     }
-    m_lf = m_pLfEnabled->get() > 0 && m_speakers < m_channels;
+    m_lf = m_pLfEnabled->get() > 0;
     const auto defaults = SpeakerLayout::defaultAzimuths(m_speakers);
     const bool custom = m_pLayoutCustom->get() > 0;
     for (int i = 0; i < m_speakers; ++i) {

@@ -52,6 +52,8 @@ EngineSpatialOutput::EngineSpatialOutput()
           m_pLayoutCustom(makeToggle(kGroup, "layout_custom", 0, true)),
           m_pLfEnabled(std::make_unique<ControlPushButton>(
                   ConfigKey(kGroup, "lf_enabled"), true, 1.0)),
+          m_pRoutingCustom(makeToggle(kGroup, "routing_custom", 0, true)),
+          m_pLfRouted(makeReadOnly(kGroup, "lf_routed")),
           m_pLfCrossover(makePot(kGroup, "lf_crossover_hz", 40, 200, 100, true)),
           m_pMainsHighpass(makeToggle(kGroup, "mains_highpass", 1, true)),
           m_pLfGainDb(makePot(kGroup, "lf_gain_db", -24, 12, 0, true)),
@@ -106,6 +108,13 @@ EngineSpatialOutput::EngineSpatialOutput()
     }
     for (int c = 0; c < kMaxChannels; ++c) {
         m_pVuMeter[c] = makeReadOnly(kGroup, QStringLiteral("vu_meter_%1").arg(c + 1));
+        m_pOutputSource[c] = makePot(kGroup,
+                QStringLiteral("output_%1_source").arg(c + 1),
+                0,
+                mixxx::spatial::kLfSource,
+                mixxx::spatial::defaultOutputSource(c, 6, true),
+                true);
+        m_route[c] = -1;
     }
     for (int deck = 0; deck < kMaxDecks; ++deck) {
         for (int slot = 0; slot < kSlots; ++slot) {
@@ -297,8 +306,34 @@ CSAMPLE EngineSpatialOutput::nextTestSample(double sampleRate) {
     return static_cast<CSAMPLE>(pink * kPinkNormalisation);
 }
 
+bool EngineSpatialOutput::updateRouting(int channels, int speakers) {
+    const bool lfOn = m_pLfEnabled->toBool();
+    const bool custom = m_pRoutingCustom->toBool();
+    bool lf = false;
+    for (int c = 0; c < kMaxChannels; ++c) {
+        int route = -1;
+        if (c < channels) {
+            const int code = custom
+                    ? static_cast<int>(std::lround(m_pOutputSource[c]->get()))
+                    : mixxx::spatial::defaultOutputSource(c, speakers, lfOn);
+            if (code >= 1 && code <= speakers) {
+                route = code - 1;
+            } else if (code == mixxx::spatial::kLfSource && lfOn) {
+                route = kLfIndex;
+                lf = true;
+            }
+        }
+        m_route[c] = route;
+    }
+    if (lf != m_lfRouted) {
+        m_lfRouted = lf;
+        m_pLfRouted->forceSet(lf ? 1 : 0);
+    }
+    return lf;
+}
+
 void EngineSpatialOutput::renderBus(
-        std::size_t frames, int speakers, int lfChannel, int channels) {
+        std::size_t frames, int speakers, bool lf, int channels) {
     const auto frameCount = static_cast<int>(frames);
     std::array<float*, kMaxSpeakers> bus{};
     for (int i = 0; i < kMaxSpeakers; ++i) {
@@ -328,7 +363,7 @@ void EngineSpatialOutput::renderBus(
             m_reverbIn.data(), frameCount, m_sampleRate, m_layout, bus, m_lf.data(), meta);
 
     // Master gain, crossover, alignment, trims.
-    const bool lfEnabled = lfChannel >= 0;
+    const bool lfEnabled = lf;
     const bool highPass = lfEnabled && m_pMainsHighpass->toBool();
     const CSAMPLE_GAIN gainStep = (m_mainGain - m_mainGainOld) / frameCount;
     std::array<int, kMaxSpeakers + 1> delay{};
@@ -347,6 +382,8 @@ void EngineSpatialOutput::renderBus(
             m_alignment[kMaxSpeakers].capacity() - 2);
 
     CSAMPLE* pOut = m_buffer.data();
+    // Each frame's speaker and LF feeds, then routed to the outputs.
+    std::array<float, kMaxSpeakers + 1> feed{};
     for (int f = 0; f < frameCount; ++f) {
         const CSAMPLE_GAIN gain = m_mainGainOld + gainStep * (f + 1);
         for (int i = 0; i < speakers; ++i) {
@@ -357,14 +394,17 @@ void EngineSpatialOutput::renderBus(
                 x = m_highPass[i].process(x);
             }
             m_alignment[i].write(static_cast<float>(x));
-            pOut[f * channels + i] = m_alignment[i].readInteger(delay[i] + 1) * m_trimGain[i];
+            feed[i] = m_alignment[i].readInteger(delay[i] + 1) * m_trimGain[i];
         }
         if (lfEnabled) {
             const double x = m_lowPass.process(m_lf[f] * gain);
             m_alignment[kMaxSpeakers].write(static_cast<float>(x));
-            pOut[f * channels + lfChannel] =
-                    m_alignment[kMaxSpeakers].readInteger(delay[kMaxSpeakers] + 1) *
+            feed[kLfIndex] = m_alignment[kMaxSpeakers].readInteger(delay[kMaxSpeakers] + 1) *
                     m_trimGain[kMaxSpeakers];
+        }
+        CSAMPLE* pFrame = pOut + f * channels;
+        for (int c = 0; c < channels; ++c) {
+            pFrame[c] = m_route[c] >= 0 ? feed[m_route[c]] : CSAMPLE_ZERO;
         }
     }
     m_mainGainOld = m_mainGain;
@@ -449,7 +489,7 @@ void EngineSpatialOutput::process(const CSAMPLE* pMain,
     std::fill(pOut, pOut + frames * channels, CSAMPLE_ZERO);
 
     const int speakers = m_layout.count();
-    const int lfChannel = m_pLfEnabled->toBool() && speakers < channels ? speakers : -1;
+    const bool lf = updateRouting(channels, speakers);
     const double rate = sampleRate.toDouble();
     updateFilters(rate);
 
@@ -463,7 +503,7 @@ void EngineSpatialOutput::process(const CSAMPLE* pMain,
     // The spatial mix, faded out while a test or the passthrough plays.
     const CSAMPLE_GAIN programTarget = (!testing && !passthrough) ? 1.0f : 0.0f;
     if (programTarget > 0 || m_programGain > 0) {
-        renderBus(frames, speakers, lfChannel, channels);
+        renderBus(frames, speakers, lf, channels);
         if (headphones) {
             std::array<const float*, kMaxSpeakers> feeds{};
             for (int i = 0; i < kMaxSpeakers; ++i) {
@@ -502,14 +542,19 @@ void EngineSpatialOutput::process(const CSAMPLE* pMain,
             const CSAMPLE_GAIN g = m_passGain + step * (f + 1);
             const CSAMPLE left = pMain[2 * f];
             const CSAMPLE right = pMain[2 * f + 1];
-            pOut[f * channels] += left * g;
-            if (speakers >= 2) {
-                pOut[f * channels + 1] += right * g;
-            }
-            if (lfChannel >= 0) {
-                const double mono = 0.5 * (left + right);
-                const double lf = m_passLowPass.process(mono);
-                pOut[f * channels + lfChannel] += static_cast<CSAMPLE>(lf) * g;
+            // L on speaker 1, R on speaker 2, the mono sum on LF, wherever
+            // they are routed.
+            const auto low = lf ? static_cast<CSAMPLE>(m_passLowPass.process(0.5 * (left + right)))
+                                : CSAMPLE_ZERO;
+            for (int c = 0; c < channels; ++c) {
+                const int route = m_route[c];
+                if (route == 0) {
+                    pOut[f * channels + c] += left * g;
+                } else if (route == 1) {
+                    pOut[f * channels + c] += right * g;
+                } else if (route == kLfIndex) {
+                    pOut[f * channels + c] += low * g;
+                }
             }
         }
         m_passGain = passTarget;
@@ -523,7 +568,7 @@ void EngineSpatialOutput::process(const CSAMPLE* pMain,
     if (m_testActiveChannel >= 0 && m_testActiveChannel < channels &&
             (gainTarget > 0 || m_testGain > 0)) {
         const CSAMPLE_GAIN step = (gainTarget - m_testGain) / frames;
-        const bool bandLimit = m_testActiveChannel == lfChannel;
+        const bool bandLimit = m_route[m_testActiveChannel] == kLfIndex;
         for (std::size_t f = 0; f < frames; ++f) {
             CSAMPLE sample = nextTestSample(rate);
             if (bandLimit) {
@@ -537,17 +582,30 @@ void EngineSpatialOutput::process(const CSAMPLE* pMain,
         m_testActiveChannel = target;
     }
 
-    // Output meters.
+    // Meters per speaker, then LF: the peak of the outputs each is routed to.
+    std::array<float, kMaxSpeakers + 1> sourcePeak{};
     for (int c = 0; c < channels; ++c) {
+        if (m_route[c] < 0) {
+            continue;
+        }
         float peak = 0;
         for (std::size_t f = 0; f < frames; ++f) {
             peak = std::max(peak, std::abs(pOut[f * channels + c]));
         }
-        const float meter = std::max(peak, m_vuPeak[c] * 0.9f);
-        const float shown = meter < 1e-4f ? 0.0f : meter;
-        if (shown != m_vuPeak[c]) {
-            m_pVuMeter[c]->forceSet(shown);
+        sourcePeak[m_route[c]] = std::max(sourcePeak[m_route[c]], peak);
+    }
+    for (int m = 0; m < kMaxChannels; ++m) {
+        float peak = 0;
+        if (m < speakers) {
+            peak = sourcePeak[m];
+        } else if (m == speakers) {
+            peak = sourcePeak[kLfIndex];
         }
-        m_vuPeak[c] = shown;
+        const float meter = std::max(peak, m_vuPeak[m] * 0.9f);
+        const float shown = meter < 1e-4f ? 0.0f : meter;
+        if (shown != m_vuPeak[m]) {
+            m_pVuMeter[m]->forceSet(shown);
+        }
+        m_vuPeak[m] = shown;
     }
 }
