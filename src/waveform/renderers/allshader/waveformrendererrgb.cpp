@@ -50,10 +50,22 @@ void WaveformRendererRGB::preprocess() {
     }
 }
 
+bool WaveformRendererRGB::skipDrawing(const char* reason) {
+    if (m_lastSkipReason != reason) {
+        m_lastSkipReason = reason;
+        qDebug() << "WaveformRendererRGB" << m_waveformRenderer->getGroup()
+                 << (m_isSlipRenderer ? "(slip)" : "") << "not drawing:" << reason;
+    }
+    return false;
+}
+
 bool WaveformRendererRGB::preprocessInner() {
     TrackPointer pTrack = m_waveformRenderer->getTrackInfo();
 
-    if (!pTrack || (m_isSlipRenderer && !m_waveformRenderer->isSlipActive())) {
+    if (!pTrack) {
+        return skipDrawing("no track");
+    }
+    if (m_isSlipRenderer && !m_waveformRenderer->isSlipActive()) {
         return false;
     }
 
@@ -62,23 +74,23 @@ bool WaveformRendererRGB::preprocessInner() {
 
     ConstWaveformPointer waveform = pTrack->getWaveform();
     if (waveform.isNull()) {
-        return false;
+        return skipDrawing("the track has no waveform (yet)");
     }
 
     const int dataSize = waveform->getDataSize();
     if (dataSize <= 1) {
-        return false;
+        return skipDrawing("the waveform is empty");
     }
 
     const WaveformData* data = waveform->data();
     if (data == nullptr) {
-        return false;
+        return skipDrawing("the waveform has no data");
     }
 #ifdef __STEM__
     auto stemInfo = pTrack->getStemInfo();
     // If this track is a stem track, skip the rendering
     if (!stemInfo.isEmpty() && waveform->hasStem()) {
-        return false;
+        return skipDrawing("stem track (drawn by the stem renderer)");
     }
 #endif
 
@@ -101,7 +113,7 @@ bool WaveformRendererRGB::preprocessInner() {
 
     // Fixes a sporadic crash caused by a division by zero on waveform initialization
     if (visualIncrementPerPixel == 0.0) {
-        return false;
+        return skipDrawing("zero visual increment (no length or zoom yet)");
     }
 
     // Per-band gain from the EQ knobs.
@@ -110,6 +122,15 @@ bool WaveformRendererRGB::preprocessInner() {
     float midGain = 1.0f;
     float highGain = 1.0f;
     getGains(&allGain, &lowGain, &midGain, &highGain);
+
+    // Drawn, but possibly flat: say so, as it looks like a missing waveform.
+    if (allGain <= 0.0f || (lowGain <= 0.0f && midGain <= 0.0f && highGain <= 0.0f)) {
+        skipDrawing("all gains are 0, the waveform is drawn flat");
+    } else if (m_lastSkipReason) {
+        qDebug() << "WaveformRendererRGB" << m_waveformRenderer->getGroup()
+                 << (m_isSlipRenderer ? "(slip)" : "") << "drawing again";
+        m_lastSkipReason = nullptr;
+    }
 
     const float breadth = static_cast<float>(m_waveformRenderer->getBreadth());
     const float halfBreadth = breadth / 2.0f;

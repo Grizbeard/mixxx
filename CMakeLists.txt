@@ -1960,6 +1960,7 @@ else()
       src/controllers/rendering/controllerrenderingengine.cpp
       src/controllers/controllerenginethreadcontrol.cpp
       src/controllers/controllerscreenpreview.cpp
+      src/controllers/scripting/screenlibrarymirror.cpp
   )
 endif()
 if(QOPENGL)

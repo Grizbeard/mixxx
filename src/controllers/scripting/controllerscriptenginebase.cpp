@@ -6,12 +6,15 @@
 #include "controllers/scripting/colormapperjsproxy.h"
 #include "errordialoghandler.h"
 #ifdef MIXXX_USE_QML
+#include <QQmlContext>
 #include <QQmlEngine>
 #endif
 
 #include "moc_controllerscriptenginebase.cpp"
 #ifdef MIXXX_USE_QML
+#include "controllers/scripting/screenlibrarymirror.h"
 #include "qml/asyncimageprovider.h"
+#include "qml/qmllibraryproxy.h"
 #endif
 #include "util/cmdlineargs.h"
 
@@ -74,6 +77,12 @@ bool ControllerScriptEngineBase::initialize() {
                 &QQmlEngine::warnings,
                 this,
                 &ControllerScriptEngineBase::handleQMLErrors);
+        // The main library view's track list, for controller screens with a
+        // library page. Idle until a scene sets libraryMirror.active.
+        if (const auto pLibrary = mixxx::qml::QmlLibraryProxy::library()) {
+            pQmlEngine->rootContext()->setContextProperty(QStringLiteral("libraryMirror"),
+                    new ScreenLibraryMirror(pLibrary, pQmlEngine.get()));
+        }
         m_pJSEngine = std::move(pQmlEngine);
     }
 #endif

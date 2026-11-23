@@ -80,6 +80,12 @@ class Library: public QObject {
     void bindSidebarWidget(WLibrarySidebar* sidebarWidget);
     void bindLibraryWidget(WLibrary* libraryWidget,
                     KeyboardEventFilter* pKeyboard);
+    /// The bound library widget (main thread only), or nullptr.
+    WLibrary* getLibraryWidget() const {
+        return m_pLibraryWidget;
+    }
+    /// The bound sidebar (sources) widget (main thread only), or nullptr.
+    WLibrarySidebar* getSidebarWidget() const;
 
     void addFeature(LibraryFeature* feature);
 
@@ -191,6 +197,7 @@ class Library: public QObject {
 
     parented_ptr<SidebarModel> m_pSidebarModel;
     parented_ptr<LibraryControl> m_pLibraryControl;
+    QPointer<WLibrarySidebar> m_pSidebarWidget;
 
     QList<LibraryFeature*> m_features;
     const static QString m_sTrackViewName;

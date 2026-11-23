@@ -38,6 +38,10 @@ class allshader::WaveformRendererRGB final
     WaveformRendererSignalBase::Options m_options;
 
     bool preprocessInner();
+    // Logs, once per change, why the waveform is not drawn (or drawn flat),
+    // so an empty waveform can be told apart from a missing one.
+    bool skipDrawing(const char* reason);
+    const char* m_lastSkipReason{nullptr};
 
     DISALLOW_COPY_AND_ASSIGN(WaveformRendererRGB);
 };

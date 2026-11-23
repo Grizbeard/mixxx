@@ -347,7 +347,12 @@ void Library::bindSearchboxWidget(WSearchLineEdit* pSearchboxWidget) {
             &LibraryControl::setLibraryFocus);
 }
 
+WLibrarySidebar* Library::getSidebarWidget() const {
+    return m_pSidebarWidget.data();
+}
+
 void Library::bindSidebarWidget(WLibrarySidebar* pSidebarWidget) {
+    m_pSidebarWidget = pSidebarWidget;
     m_pLibraryControl->bindSidebarWidget(pSidebarWidget);
 
     // Setup the sources view

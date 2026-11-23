@@ -1,30 +1,27 @@
-// AI-generated (Claude): test scene for the PRIME 4 main touchscreen (milestones 2-3).
-// Two scrolling waveforms change most of the screen on every frame while the
-// decks play, which is the worst case for the frame encoder and the device.
-// The header clock and frame counter show the scene is live.
+// AI-generated (Claude): the Denon PRIME 4 main touchscreen.
+// Pages: DECKS (2 big decks that follow the unit's deck layers, or all 4),
+// LIBRARY and SPATIAL (to come). The components live in
+// res/controllers/Denon-Prime-4-Screen/. Mixxx loads this scene as if it were
+// in res/qml/, so that folder is imported as "../controllers/...".
 import QtQuick 2.15
 
 import Mixxx 1.0 as Mixxx
-import Mixxx.Controls 1.0 as MixxxControls
-import QtQuick.Controls 2.15 as Controls
+
+import "../controllers/Denon-Prime-4-Screen" as P4
 
 Mixxx.ControllerScreen {
     id: root
 
     required property string screenId
 
-    readonly property color background: "#101114"
-    readonly property color panel: "#1c1e24"
-    readonly property color text: "#f2f2f2"
-    readonly property color dim: "#8a8f99"
-    readonly property color accent: "#ff7a00"
-
-    // Waveform zoom: 1 is the closest (fastest scrolling), Mixxx's skins
-    // default to 3. Further out scrolls slower, which also looks smoother at
-    // the screen's 30 fps.
+    // Waveform zoom: 1 is the closest (fastest scrolling); Mixxx's skins default to 3.
     readonly property real waveformZoom: 3.0
 
-    property int frameCount: 0
+    property string page: "decks"   // "decks", "library", "spatial"
+    property bool fourDecks: false
+    // The decks the unit's left (1 or 3) and right (2 or 4) sides control.
+    property int leftDeck: 1
+    property int rightDeck: 2
     property bool stopping: false
 
     init: function(controllerName, isDebug) {
@@ -45,167 +42,42 @@ Mixxx.ControllerScreen {
     width: 1280
     height: 800
 
-    Component {
-        id: deckView
+    P4.Theme {
+        id: appTheme
+    }
 
-        Item {
-        id: deck
-
-        required property string modelData
-        required property int index
-        readonly property string group: modelData
-        readonly property int number: index + 1
-        width: decks.width
-        height: (decks.height - decks.spacing) / 2
-        property var player: Mixxx.PlayerManager.getPlayer(deck.group)
-
-        Mixxx.ControlProxy {
-            id: bpm
-            group: deck.group
-            key: "bpm"
-        }
-        Mixxx.ControlProxy {
-            id: playing
-            group: deck.group
-            key: "play"
-        }
-        Mixxx.ControlProxy {
-            id: position
-            group: deck.group
-            key: "playposition"
-        }
-        Mixxx.ControlProxy {
-            group: deck.group
-            key: "track_loaded"
-            onValueChanged: (value) => {
-                deck.player = Mixxx.PlayerManager.getPlayer(deck.group);
-                console.log(`PRIME 4 screen: ${deck.group} track_loaded=${value} title="${deck.player ? deck.player.title : "?"}" waveform player=${waveform.player ? "set" : "null"}`);
-            }
-        }
-
-        Rectangle {
-            id: info
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-            }
-            height: 84
-            radius: 8
-            color: root.panel
-
-            Text {
-                id: label
-                anchors {
-                    left: parent.left
-                    leftMargin: 20
-                    verticalCenter: parent.verticalCenter
-                }
-                text: "DECK " + deck.number
-                color: playing.value ? root.accent : root.dim
-                font.pixelSize: 26
-                font.bold: true
-            }
-            Column {
-                anchors {
-                    left: label.right
-                    leftMargin: 24
-                    right: bpmText.left
-                    rightMargin: 24
-                    verticalCenter: parent.verticalCenter
-                }
-                Text {
-                    width: parent.width
-                    elide: Text.ElideRight
-                    text: deck.player && deck.player.title ? deck.player.title : "No track loaded"
-                    color: root.text
-                    font.pixelSize: 30
-                }
-                Text {
-                    width: parent.width
-                    elide: Text.ElideRight
-                    text: deck.player && deck.player.artist ? deck.player.artist : ""
-                    color: root.dim
-                    font.pixelSize: 22
+    // The PRIME 4 mapping announces a deck-layer switch by writing 0 to the
+    // newly controlled deck's waveform_zoom_set_default (a push button, so
+    // every write signals, even with an unchanged value).
+    Repeater {
+        model: 4
+        delegate: Item {
+            id: layerWatch
+            required property int index
+            Mixxx.ControlProxy {
+                group: "[Channel" + (layerWatch.index + 1) + "]"
+                key: "waveform_zoom_set_default"
+                onValueChanged: (value) => {
+                    if (value !== 0) {
+                        return;
+                    }
+                    const deckNumber = layerWatch.index + 1;
+                    if (deckNumber % 2 === 1) {
+                        root.leftDeck = deckNumber;
+                    } else {
+                        root.rightDeck = deckNumber;
+                    }
                 }
             }
-            Text {
-                id: bpmText
-                anchors {
-                    right: parent.right
-                    rightMargin: 20
-                    verticalCenter: parent.verticalCenter
-                }
-                text: bpm.value > 0 ? bpm.value.toFixed(2) : "---.--"
-                color: root.text
-                font.pixelSize: 44
-                font.family: "Consolas"
-            }
-            Rectangle {
-                anchors {
-                    left: parent.left
-                    bottom: parent.bottom
-                }
-                width: parent.width * Math.max(0, Math.min(1, position.value))
-                height: 4
-                color: root.accent
-            }
-        }
-
-        MixxxControls.WaveformDisplay {
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: info.bottom
-                topMargin: 6
-                bottom: parent.bottom
-            }
-            id: waveform
-            group: deck.group
-            zoom: root.waveformZoom
-            backgroundColor: "#000000"
-            Component.onCompleted: console.log(`PRIME 4 screen: waveform for ${deck.group} created, player=${waveform.player ? "set" : "null"}, size ${width}x${height}`)
-
-            Mixxx.WaveformRendererRGB {
-                axesColor: '#a1a1a1a1'
-                lowColor: '#ff2154d7'
-                midColor: '#cfb26606'
-                highColor: '#e5029c5c'
-                gainAll: 1.0
-                gainLow: 1.0
-                gainMid: 1.0
-                gainHigh: 1.0
-            }
-            Mixxx.WaveformRendererBeat {
-                color: '#a1a1a1a1'
-            }
-            Mixxx.WaveformRendererMark {
-                playMarkerColor: 'cyan'
-                playMarkerBackground: 'orange'
-                defaultMark: Mixxx.WaveformMark {
-                    align: "bottom|right"
-                    color: "#00d9ff"
-                    textColor: "#1a1a1a"
-                    text: " %1 "
-                }
-                Mixxx.WaveformMark {
-                    control: "cue_point"
-                    text: 'CUE'
-                    align: 'top|right'
-                    color: 'red'
-                    textColor: '#1a1a1a'
-                }
-            }
-        }
         }
     }
 
     Rectangle {
         anchors.fill: parent
-        color: root.background
+        color: appTheme.background
     }
 
-    // Header: title, clock and the frame counter.
+    // --- Header ---------------------------------------------------------------
     Rectangle {
         id: header
         anchors {
@@ -213,208 +85,157 @@ Mixxx.ControllerScreen {
             right: parent.right
             top: parent.top
         }
-        height: 64
-        color: root.panel
+        height: 58
+        color: appTheme.panel
 
-        Text {
+        Row {
             anchors {
                 left: parent.left
-                leftMargin: 24
+                leftMargin: 8
                 verticalCenter: parent.verticalCenter
             }
-            text: "MIXXX  ·  PRIME 4"
-            color: root.accent
-            font.pixelSize: 32
-            font.bold: true
+            spacing: 8
+            P4.TabButton {
+                label: "DECKS"
+                theme: appTheme
+                selected: root.page === "decks"
+                onTapped: root.page = "decks"
+            }
+            P4.TabButton {
+                label: "LIBRARY"
+                theme: appTheme
+                selected: root.page === "library"
+                onTapped: root.page = "library"
+            }
+            P4.TabButton {
+                label: "SPATIAL"
+                theme: appTheme
+                selected: root.page === "spatial"
+                onTapped: root.page = "spatial"
+            }
         }
+
         Text {
             id: clock
             anchors.centerIn: parent
-            color: root.text
-            font.pixelSize: 36
-            font.family: "Consolas"
-            text: Qt.formatTime(new Date(), "hh:mm:ss")
-        }
-        Text {
-            anchors {
-                right: touchTestButton.left
-                rightMargin: 24
-                verticalCenter: parent.verticalCenter
+            color: appTheme.text
+            font.pixelSize: 32
+            font.family: appTheme.mono
+            text: root.stopping ? "" : Qt.formatTime(new Date(), "hh:mm")
+            Timer {
+                interval: 1000
+                repeat: true
+                running: true
+                onTriggered: clock.text = Qt.formatTime(new Date(), "hh:mm")
             }
-            color: root.dim
-            font.pixelSize: 24
-            font.family: "Consolas"
-            text: root.stopping ? "closed" : "frame " + root.frameCount
         }
-        Controls.Button {
-            id: touchTestButton
+
+        Row {
+            visible: root.page === "decks"
             anchors {
                 right: parent.right
-                rightMargin: 12
+                rightMargin: 8
                 verticalCenter: parent.verticalCenter
             }
-            width: 190
-            height: 48
-            text: touchTest.visible ? "CLOSE TEST" : "TOUCH TEST"
-            font.pixelSize: 22
-            font.bold: true
-            highlighted: touchTest.visible
-            onClicked: {
-                touchTest.visible = !touchTest.visible;
-                console.log(`PRIME 4 screen: touch test ${touchTest.visible ? "opened" : "closed"}`);
+            spacing: 8
+            P4.TabButton {
+                label: "2 DECKS"
+                theme: appTheme
+                selected: !root.fourDecks
+                onTapped: root.fourDecks = false
+            }
+            P4.TabButton {
+                label: "4 DECKS"
+                theme: appTheme
+                selected: root.fourDecks
+                onTapped: root.fourDecks = true
             }
         }
     }
 
-    Timer {
-        interval: 100
-        repeat: true
-        running: true
-        onTriggered: {
-            root.frameCount += 1;
-            clock.text = Qt.formatTime(new Date(), "hh:mm:ss");
-        }
-    }
-
-    Column {
-        id: decks
+    // --- DECKS page -----------------------------------------------------------
+    Item {
+        id: decksPage
+        visible: root.page === "decks"
         anchors {
             left: parent.left
             right: parent.right
             top: header.bottom
             bottom: parent.bottom
-            margins: 12
+            margins: 8
         }
-        spacing: 12
+
+        readonly property real gap: 8
+        readonly property int slots: root.fourDecks ? 4 : 2
+        readonly property real slotHeight: (height - gap * (slots - 1)) / slots
+
+        // Which slot (row) a deck occupies, or -1 if hidden.
+        function slotOf(deckNumber) {
+            if (root.fourDecks) {
+                return deckNumber - 1;
+            }
+            if (deckNumber === root.leftDeck) {
+                return 0;
+            }
+            if (deckNumber === root.rightDeck) {
+                return 1;
+            }
+            return -1;
+        }
 
         Repeater {
-            model: ["[Channel1]", "[Channel2]"]
-            delegate: deckView
+            model: 4
+            delegate: P4.DeckPanel {
+                required property int index
+                readonly property int slot: decksPage.slotOf(index + 1)
+
+                number: index + 1
+                theme: appTheme
+                compact: root.fourDecks
+                active: (index + 1) === root.leftDeck || (index + 1) === root.rightDeck
+                waveformZoom: root.waveformZoom
+                visible: slot >= 0
+                x: 0
+                y: Math.max(0, slot) * (decksPage.slotHeight + decksPage.gap)
+                width: decksPage.width
+                height: decksPage.slotHeight
+            }
         }
     }
 
-    // Touch test panel: buttons, a slider and a scrolling list, to check
-    // that touches reach QML as real input. Opened from the header.
-    Rectangle {
-        id: touchTest
-        visible: false
+    // --- LIBRARY page ------------------------------------------------------------
+    P4.LibraryPage {
+        visible: root.page === "library"
         anchors {
             left: parent.left
             right: parent.right
             top: header.bottom
             bottom: parent.bottom
+            margins: 8
         }
-        color: root.background
-
-        property int taps: 0
-
-        Column {
-            id: controlsColumn
-            anchors {
-                left: parent.left
-                top: parent.top
-                bottom: parent.bottom
-                margins: 24
-            }
-            width: 560
-            spacing: 24
-
-            Text {
-                text: "Tap, drag the slider, flick the list."
-                color: root.dim
-                font.pixelSize: 24
-            }
-            Row {
-                spacing: 24
-                Controls.Button {
-                    width: 260
-                    height: 110
-                    text: "TAP ME"
-                    font.pixelSize: 30
-                    font.bold: true
-                    onClicked: {
-                        touchTest.taps += 1;
-                        console.log(`PRIME 4 screen: TAP ME clicked (${touchTest.taps})`);
-                    }
-                }
-                Controls.Button {
-                    width: 260
-                    height: 110
-                    text: "RESET"
-                    font.pixelSize: 30
-                    onClicked: touchTest.taps = 0
-                }
-            }
-            Text {
-                text: "Taps: " + touchTest.taps
-                color: root.text
-                font.pixelSize: 44
-                font.family: "Consolas"
-            }
-            Controls.Slider {
-                id: slider
-                width: parent.width
-                height: 60
-                from: 0
-                to: 100
-                onPressedChanged: if (!pressed) console.log(`PRIME 4 screen: slider released at ${value.toFixed(1)}`)
-            }
-            Text {
-                text: "Slider: " + slider.value.toFixed(1)
-                color: root.text
-                font.pixelSize: 32
-                font.family: "Consolas"
-            }
-        }
-
-        ListView {
-            id: list
-            anchors {
-                left: controlsColumn.right
-                leftMargin: 24
-                right: parent.right
-                top: parent.top
-                bottom: parent.bottom
-                margins: 24
-            }
-            clip: true
-            model: 200
-            delegate: Rectangle {
-                required property int index
-                width: ListView.view.width
-                height: 64
-                color: index % 2 ? "#1c1e24" : "#24272f"
-                Text {
-                    anchors {
-                        left: parent.left
-                        leftMargin: 20
-                        verticalCenter: parent.verticalCenter
-                    }
-                    text: "Row " + (parent.index + 1)
-                    color: root.text
-                    font.pixelSize: 28
-                }
-            }
-            onMovementEnded: console.log(`PRIME 4 screen: list stopped at row ${indexAt(0, contentY) + 1}`)
-        }
+        theme: appTheme
+        leftDeck: root.leftDeck
+        rightDeck: root.rightDeck
     }
 
-    // A dot under the finger, everywhere on the screen, to check that touch
-    // lands where it is drawn. Passive: it never takes the touch from anything.
-    PointHandler {
-        id: finger
-    }
+    // --- SPATIAL page (later step) --------------------------------------------
     Rectangle {
-        visible: finger.active
-        x: finger.point.position.x - width / 2
-        y: finger.point.position.y - height / 2
-        width: 44
-        height: 44
-        radius: 22
-        color: "transparent"
-        border.color: root.accent
-        border.width: 4
-        z: 100
+        visible: root.page === "spatial"
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: header.bottom
+            bottom: parent.bottom
+            margins: 8
+        }
+        radius: 6
+        color: appTheme.panel
+        Text {
+            anchors.centerIn: parent
+            text: "Spatial / FX: later step"
+            color: appTheme.dim
+            font.pixelSize: 28
+        }
     }
 }
 // End of AI-generated text.
