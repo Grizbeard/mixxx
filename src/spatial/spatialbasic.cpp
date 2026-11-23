@@ -13,6 +13,7 @@
 
 using namespace spatialstyle;
 using spatialpanels::beatLabel;
+using spatialpanels::orbitSpeed;
 using spatialpanels::percent;
 
 namespace {
@@ -72,9 +73,11 @@ SpatialBasicStem::SpatialBasicStem(int deck, int slot, QWidget* pParent)
     pPan->setFormatter(degrees);
     auto* pWidth = new SpatialKnob(group, "spatial_width", 0, 1, tr("WIDTH"), this);
     pWidth->setFormatter([](double v) { return degrees(v * 180); });
-    auto* pSpread = new SpatialKnob(group, "spatial_spread", 0, 1, tr("SPREAD"), this);
-    pSpread->setFormatter(percent);
-    for (SpatialKnob* pKnob : {pPan, pWidth, pSpread}) {
+    // SPEED: a simple orbit of the stem's own, still in the middle.
+    auto* pSpeed = new SpatialKnob(group, "spatial_orbit", -1, 1, tr("SPEED"), this);
+    pSpeed->setBipolar(true);
+    pSpeed->setFormatter(orbitSpeed);
+    for (SpatialKnob* pKnob : {pPan, pWidth, pSpeed}) {
         pKnob->setAccent(accent);
         pLayout->addWidget(pKnob);
         m_knobs.append(pKnob);
@@ -301,21 +304,42 @@ SpatialBasicSurface::SpatialBasicSurface(
     pLayout->setSpacing(4);
     m_pAutopan = new SpatialBasicAutopan(pAutopanBank, this);
     pLayout->addWidget(m_pAutopan);
-    for (int deck = 0; deck < 2; ++deck) {
-        pLayout->addSpacing(6);
+    // A group of three columns per deck; two decks show at a time.
+    for (int deck = 0; deck < kDecks; ++deck) {
+        auto* pDeck = new QWidget(this);
+        auto* pDeckLayout = new QHBoxLayout(pDeck);
+        pDeckLayout->setContentsMargins(4, 0, 4, 0);
+        pDeckLayout->setSpacing(4);
         for (int slot = 0; slot < EngineSpatialOutput::kSlots; ++slot) {
-            auto* pStem = new SpatialBasicStem(deck, slot, this);
+            auto* pStem = new SpatialBasicStem(deck, slot, pDeck);
             m_stems.append(pStem);
-            pLayout->addWidget(pStem);
+            pDeckLayout->addWidget(pStem);
         }
+        m_deckGroups.append(pDeck);
+        pLayout->addWidget(pDeck, EngineSpatialOutput::kSlots);
     }
-    pLayout->addSpacing(6);
     pLayout->addWidget(new SpatialBasicFx(pFxBank, this));
+    m_pBank = std::make_unique<PollingControlProxy>(
+            QStringLiteral("[Spatial]"), "deck_bank", ControlFlag::AllowMissingOrInvalid);
+    showBank(0);
+}
+
+void SpatialBasicSurface::showBank(int bank) {
+    m_bank = bank;
+    for (int deck = 0; deck < m_deckGroups.size(); ++deck) {
+        m_deckGroups[deck]->setVisible(deck / 2 == bank);
+    }
 }
 
 void SpatialBasicSurface::poll() {
+    const int bank = m_pBank->get() > 0 ? 1 : 0;
+    if (bank != m_bank) {
+        showBank(bank);
+    }
     for (SpatialBasicStem* pStem : std::as_const(m_stems)) {
-        pStem->poll();
+        if (pStem->isVisibleTo(this)) {
+            pStem->poll();
+        }
     }
     m_pAutopan->poll();
 }

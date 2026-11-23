@@ -23,7 +23,7 @@ using namespace spatialstyle;
 namespace {
 
 const QString kConfigGroup = QStringLiteral("[SpatialWindow]");
-constexpr int kDecks = 2;
+constexpr int kDecks = 4;
 constexpr int kPollMs = 16;
 
 std::unique_ptr<PollingControlProxy> makePoll(const QString& group, const QString& key) {
@@ -73,6 +73,18 @@ class SpatialTopBar : public QWidget {
             pLayout->addWidget(pButton);
         }
         pLayout->addSpacing(12);
+        // Which pair of decks the strips (and a controller) show.
+        for (int bank = 0; bank < 2; ++bank) {
+            auto* pBank = new SpatialButton(QStringLiteral("[Spatial]"),
+                    "deck_bank",
+                    SpatialButton::Mode::Select,
+                    bank == 0 ? tr("DECKS 1 \u00b7 2") : tr("DECKS 3 \u00b7 4"));
+            pBank->setValue(bank);
+            pBank->setAccent(kText);
+            pBank->setFixedWidth(120);
+            pLayout->addWidget(pBank);
+        }
+        pLayout->addSpacing(12);
         auto* pSetup = new SpatialActionButton(
                 tr("SETUP"), [pWindow]() { emit pWindow->preferencesRequested(); }, this);
         m_pFullScreen = new SpatialActionButton(
@@ -102,7 +114,7 @@ class SpatialTopBar : public QWidget {
         m_passthrough = m_pPassthrough->get() > 0;
         m_headphones = m_pHeadphones->get() > 0;
         out << m_headphones << m_beat << m_channels << m_speakers << m_lf << m_limiter << m_passthrough;
-        for (int c = 0; c < 8; ++c) {
+        for (int c = 0; c < mixxx::spatial::kMaxOutputChannels; ++c) {
             m_vu[c] = std::round(m_pVu[c]->get() * 32) / 32;
             out << m_vu[c];
         }
@@ -233,9 +245,11 @@ SpatialWindow::SpatialWindow(UserSettingsPointer pConfig, QObject* pKeyboardFilt
     for (int deck = 0; deck < kDecks; ++deck) {
         auto* pDeck = new SpatialDeckPanel(deck, this);
         m_decks.append(pDeck);
-        m_advanced.append(pDeck);
         pMain->addWidget(pDeck);
     }
+    m_pBank = std::make_unique<PollingControlProxy>(
+            QStringLiteral("[Spatial]"), "deck_bank", ControlFlag::AllowMissingOrInvalid);
+    m_bank = m_pBank->get() > 0 ? 1 : 0;
     m_pBasic = new SpatialBasicSurface(pAutopanBank, pFxBank, this);
     pMain->addWidget(m_pBasic);
     pRoot->addLayout(pMain, 1);
@@ -297,11 +311,23 @@ void SpatialWindow::setLayoutMode(int mode) {
         pWidget->setVisible(m_layoutMode == 0);
     }
     m_pBasic->setVisible(m_layoutMode == 1);
+    showDecks();
     m_pConfig->setValue(ConfigKey(kConfigGroup, "layout"), m_layoutMode);
+}
+
+void SpatialWindow::showDecks() {
+    for (int deck = 0; deck < m_decks.size(); ++deck) {
+        m_decks[deck]->setVisible(m_layoutMode == 0 && deck / 2 == m_bank);
+    }
 }
 
 void SpatialWindow::slotPoll() {
     m_pTopBar->poll(isFullScreen(), m_layoutMode);
+    const int bank = m_pBank->get() > 0 ? 1 : 0;
+    if (bank != m_bank) {
+        m_bank = bank;
+        showDecks();
+    }
     if (m_layoutMode == 1) {
         m_pField->poll();
         m_pBasic->poll();
@@ -309,7 +335,9 @@ void SpatialWindow::slotPoll() {
     }
     m_pField->poll();
     for (SpatialDeckPanel* pDeck : std::as_const(m_decks)) {
-        pDeck->poll();
+        if (pDeck->isVisible()) {
+            pDeck->poll();
+        }
     }
     for (SpatialAutopanPanel* pAutopan : std::as_const(m_autopans)) {
         pAutopan->poll();

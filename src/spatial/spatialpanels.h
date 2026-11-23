@@ -178,5 +178,7 @@ class SpatialFxPanel : public SpatialPanel {
 namespace spatialpanels {
 QString beatLabel(double beats);
 QString percent(double value);
+/// A spatial_orbit value as the time of one turn and its direction.
+QString orbitSpeed(double value);
 QWidget* row(const QString& label, const QList<QWidget*>& widgets, QWidget* pParent);
 } // namespace spatialpanels

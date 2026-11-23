@@ -81,6 +81,7 @@ EngineSpatialOutput::EngineSpatialOutput()
           m_pBinaural(std::make_unique<SpatialBinaural>()),
           m_pFxMeta(std::make_unique<SpatialFxMetaControls>()),
           m_pAutopanFocus(makeToggle(kGroup, "autopan_focus")),
+          m_pDeckBank(makeToggle(kGroup, "deck_bank", 0, true)),
           m_binaural(2 * kMaxEngineFrames),
           m_rendered(kMaxDecks * kSlots, false),
           m_lf(kMaxEngineFrames),

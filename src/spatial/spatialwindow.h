@@ -65,6 +65,10 @@ class SpatialWindow : public QWidget {
     QList<SpatialAutopanPanel*> m_autopans;
     SpatialFxPanel* m_pFx;
     QList<QWidget*> m_advanced;
+    /// Decks 1 and 2, or 3 and 4 ([Spatial],deck_bank), in Advanced.
+    void showDecks();
+    std::unique_ptr<PollingControlProxy> m_pBank;
+    int m_bank = 0;
     SpatialBasicSurface* m_pBasic;
     int m_layoutMode = 0;
     QTimer m_pollTimer;

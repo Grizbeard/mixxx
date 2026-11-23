@@ -37,6 +37,17 @@ QString percent(double value) {
     return QStringLiteral("%1%").arg(static_cast<int>(std::lround(value * 100)));
 }
 
+QString orbitSpeed(double value) {
+    const double degreesPerSecond = mixxx::spatial::SpatialSource::orbitDegreesPerSecond(value);
+    if (degreesPerSecond == 0) {
+        return QStringLiteral("0");
+    }
+    const double turn = 360 / std::abs(degreesPerSecond);
+    return QStringLiteral("%1 %2 s")
+            .arg(degreesPerSecond > 0 ? QObject::tr("CW") : QObject::tr("CCW"))
+            .arg(turn, 0, 'f', turn < 10 ? 1 : 0);
+}
+
 QWidget* row(const QString& label, const QList<QWidget*>& widgets, QWidget* pParent) {
     auto* pRow = new QWidget(pParent);
     auto* pLayout = new QHBoxLayout(pRow);
@@ -458,8 +469,10 @@ SpatialStemStrip::SpatialStemStrip(int deck, int slot, QWidget* pParent)
     auto* pWidth = slider(group, "spatial_width", 0, 1, tr("WIDTH"), accent, [](double v) {
         return degrees(v * 180);
     });
-    auto* pSpread = slider(group, "spatial_spread", 0, 1, tr("SPREAD"), accent);
-    for (SpatialSlider* pSlider : {pPan, pWidth, pSpread}) {
+    // SPEED: the stem's own orbit, stacking on any auto-pan.
+    auto* pSpeed = slider(group, "spatial_orbit", -1, 1, tr("SPEED"), accent, orbitSpeed);
+    pSpeed->setBipolar(true);
+    for (SpatialSlider* pSlider : {pPan, pWidth, pSpeed}) {
         pLayout->addWidget(pSlider);
         m_sliders.append(pSlider);
     }

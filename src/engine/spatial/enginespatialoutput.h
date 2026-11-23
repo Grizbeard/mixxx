@@ -74,6 +74,9 @@ class SpatialReverb;
 ///   pan_sharp_highs    dual-band panning: above 700 Hz, the intensity law,
 ///                      so treble images don't lean to the nearer speaker
 ///                      (persisted)
+///   deck_bank          which decks the window's strips and a controller's
+///                      stem columns show: 0 = decks 1 and 2, 1 = 3 and 4
+///                      (persisted)
 ///   autopan_focus      which auto-pan unit the Basic layout and a controller's
 ///                      auto-pan column play: 0 = A, 1 = B
 /// The Spatial FX macros live in [SpatialFX] (see SpatialFxMetaControls).
@@ -196,6 +199,7 @@ class EngineSpatialOutput : public AudioSource {
     std::unique_ptr<mixxx::spatial::SpatialBinaural> m_pBinaural;
     std::unique_ptr<mixxx::spatial::SpatialFxMetaControls> m_pFxMeta;
     std::unique_ptr<ControlPushButton> m_pAutopanFocus;
+    std::unique_ptr<ControlPushButton> m_pDeckBank;
     std::vector<float> m_binaural;
     bool m_binauralValid = false;
 

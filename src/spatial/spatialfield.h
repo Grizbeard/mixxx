@@ -12,11 +12,15 @@
 
 class ControlProxy;
 
-/// The room seen from above: the speaker ring with live speaker levels, the
-/// stems of each deck as dots (colour = stem, ring = deck), their width,
-/// auto-pan paths and the echo placement. Drag a dot to pan it (angle) and
-/// spread it (towards the centre); double-tap a dot to toggle Front. Every
-/// finger drags its own dot.
+/// The room seen from above: the speaker ring with live speaker levels, and
+/// inside it one band of concentric lanes per deck, in the deck's colour:
+/// three nested lanes for a stem track (DRUMS outside, INST, VOCAL inside),
+/// one for a stereo track. Each source is a labelled dot on its lane, at its
+/// pan (and, on an auto-pan shape that passes inside the ring, towards the
+/// centre). Also the width, auto-pan paths and the echo placement.
+///
+/// Drag a dot, or touch anywhere on its lane, to pan it; double-tap a dot to
+/// toggle Front. Every finger drags its own dot.
 class SpatialField : public QWidget {
     Q_OBJECT
   public:
@@ -51,10 +55,9 @@ class SpatialField : public QWidget {
     struct Source {
         int deck = 0;
         int slot = 0;
-        std::unique_ptr<PollingControlProxy> pX, pY, pLevel, pActive, pAzimuth, pWidth, pSpread,
-                pAutopan, pUnit, pFront, pFrontBlend, pColor, pSend;
+        std::unique_ptr<PollingControlProxy> pX, pY, pLevel, pActive, pAzimuth, pWidth,
+                pAutopan, pUnit, pFront, pFrontBlend, pSend;
         ControlProxy* pSetAzimuth = nullptr;
-        ControlProxy* pSetSpread = nullptr;
         ControlProxy* pSetFront = nullptr;
         // Polled state
         QPointF position;
@@ -65,7 +68,8 @@ class SpatialField : public QWidget {
         bool autopan = false;
         int unit = 1;
         bool front = false;
-        QColor color;
+        bool shown = false; // its deck has a track, and the track has it
+        double lane = 1;    // lane radius, as a fraction of the ring
     };
     struct Grab {
         int source = -1;
@@ -75,11 +79,17 @@ class SpatialField : public QWidget {
     QPointF toScreen(QPointF unit) const;
     QPointF toUnit(QPointF screen) const;
     double ringRadius() const;
-    int sourceAt(QPointF screen) const;
+    /// Where a source's dot is, in unit coordinates (its lane scaled).
+    QPointF dotPosition(const Source& source) const;
+    double dotRadius(const Source& source) const;
+    /// The source whose dot is under `screen`, or else whose lane is;
+    /// `pOnLane` says which.
+    int sourceAt(QPointF screen, bool* pOnLane) const;
     void grab(int id, QPointF screen);
     void drag(int id, QPointF screen);
     void release(int id);
     void toggleFront(int source);
+    void paintLanes(QPainter& p);
     void paintSpeakers(QPainter& p);
     void paintPaths(QPainter& p);
     void paintSource(QPainter& p, const Source& source, bool selected);
@@ -94,6 +104,10 @@ class SpatialField : public QWidget {
     std::array<std::unique_ptr<PollingControlProxy>, 2> m_pAutopanShape, m_pAutopanSize,
             m_pAutopanPosition;
     std::vector<std::unique_ptr<PollingControlProxy>> m_pStemCount;
+    std::vector<std::unique_ptr<PollingControlProxy>> m_pTrackLoaded;
+    // Per deck, polled: has a track, and whether it has stems.
+    std::vector<bool> m_loaded;
+    std::vector<bool> m_stems;
 
     // Polled state
     int m_speakers = 6;

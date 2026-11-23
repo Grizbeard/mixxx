@@ -10,7 +10,7 @@ SpatialSource::SpatialSource(const QString& group)
         : m_group(group),
           m_pAzimuth(makePot(group, "spatial_azimuth", -180, 180, 0, false, true)),
           m_pWidth(makePot(group, "spatial_width", 0, 1, 1.0 / 3)),
-          m_pSpread(makePot(group, "spatial_spread", 0, 1, 0)),
+          m_pOrbit(makePot(group, "spatial_orbit", -1, 1, 0)),
           m_pFx(makeToggle(group, "spatial_fx")),
           m_pAutopan(makeToggle(group, "spatial_autopan")),
           m_pAutopanUnit(makePot(group, "spatial_autopan_unit", 1, 2, 1)),
@@ -31,12 +31,13 @@ void SpatialSource::targetGains(const SpatialRenderContext& context,
         Point* pCentre) {
     const SpeakerLayout& layout = *context.pLayout;
     const int speakers = layout.count();
-    const double azimuth = wrapDegrees(m_pAzimuth->get());
+    // The orbit turns the pan smoothly through the callback.
+    const double azimuth = wrapDegrees(m_pAzimuth->get() + m_orbitStep * t);
     const double halfWidth = std::clamp(m_pWidth->get(), 0.0, 1.0) * 90.0;
-    const double manualSpread = std::clamp(m_pSpread->get(), 0.0, 1.0);
 
     double centreAzimuth = azimuth;
-    double spread = manualSpread;
+    // On the ring, except where an auto-pan shape passes inside it.
+    double spread = 0;
     if (m_pAutopan->toBool() && context.autopanCount > 0) {
         const int unit = toIndex(m_pAutopanUnit->get(), 1, context.autopanCount);
         const MotionState& motion = context.ppAutopans[unit - 1]->motion();
@@ -46,7 +47,7 @@ void SpatialSource::targetGains(const SpatialRenderContext& context,
         if (radius > 1e-6) {
             centreAzimuth = azimuthOf(p);
         }
-        spread = 1 - radius * (1 - manualSpread);
+        spread = 1 - radius;
     }
 
     layout.gains(centreAzimuth - halfWidth, spread, pLeft, law);
@@ -98,6 +99,7 @@ void SpatialSource::render(const CSAMPLE* pStereo,
     const auto alpha = static_cast<float>(
             smoothingCoefficient(kGainSmoothingSeconds, kSubBlock, rate));
     const SpatialBus& bus = context.bus;
+    m_orbitStep = orbitDegreesPerSecond(m_pOrbit->get()) * frames / rate;
 
     std::array<float, kMaxSpeakers> targetLeft{};
     std::array<float, kMaxSpeakers> targetRight{};
@@ -241,6 +243,12 @@ void SpatialSource::render(const CSAMPLE* pStereo,
         }
     }
     m_peak = std::max(m_peak, peak);
+    if (m_orbitStep != 0) {
+        // Leave the pan where the orbit got to: it carries on from there,
+        // and stops there when the orbit is turned back to 0.
+        m_pAzimuth->set(wrapDegrees(m_pAzimuth->get() + m_orbitStep));
+        m_orbitStep = 0;
+    }
 }
 
 void SpatialSource::publish(bool active) {

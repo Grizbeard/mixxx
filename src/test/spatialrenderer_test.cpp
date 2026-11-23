@@ -387,7 +387,6 @@ TEST_F(SpatialBusTest, ByDefaultAStemIsTheOriginalStereoOnTheFrontPair) {
 TEST_F(SpatialBusTest, FrontIsExactWhereverTheStemWas) {
     set("[Channel1_Stem4]", "spatial_azimuth", 150);
     set("[Channel1_Stem4]", "spatial_width", 0.8);
-    set("[Channel1_Stem4]", "spatial_spread", 0.4);
     set("[Channel1_Stem4]", "spatial_front", 1);
     // Glides for 250 ms, then exact.
     const auto out = run(40, 2, sines(700, 900, 0.5));
@@ -640,12 +639,53 @@ TEST_F(SpatialBusTest, OutputsCarryWhateverTheyAreRoutedTo) {
     EXPECT_LT(rmsOf(plain[0], kFrames), 1e-6);
 }
 
+TEST_F(SpatialBusTest, TheOrbitTurnsTheStemAndStopsWhereItIs) {
+    set("[Channel1_Stem1]", "spatial_width", 0);
+    set("[Channel1_Stem1]", "spatial_azimuth", 0);
+    // Half way right: a quarter of the top speed, 180 degrees a second.
+    set("[Channel1_Stem1]", "spatial_orbit", 0.5);
+    run(50, 0, sines(440, 440, 0.5)); // 0.5 s
+    EXPECT_NEAR(ControlObject::get(ConfigKey("[Channel1_Stem1]", "spatial_azimuth")), 90, 0.5);
+    // Back to 0: it stays where it got to.
+    set("[Channel1_Stem1]", "spatial_orbit", 0);
+    run(20, 0, sines(440, 440, 0.5));
+    EXPECT_NEAR(ControlObject::get(ConfigKey("[Channel1_Stem1]", "spatial_azimuth")), 90, 0.5);
+    // Left of centre runs counter-clockwise.
+    set("[Channel1_Stem1]", "spatial_orbit", -0.5);
+    run(100, 0, sines(440, 440, 0.5)); // 1 s: half a turn back
+    EXPECT_NEAR(wrapDegrees(ControlObject::get(ConfigKey("[Channel1_Stem1]", "spatial_azimuth")) +
+                        90),
+            0,
+            0.5);
+    // The dead zone keeps the middle of the knob still.
+    EXPECT_EQ(SpatialSource::orbitDegreesPerSecond(0.01), 0);
+}
+
+TEST_F(SpatialBusTest, TheOrbitStacksOnAnAutopanShape) {
+    // Unit A on a square wave: the stem holds on the shape's first point,
+    // the front. The orbit then turns the whole shape with the pan.
+    set("[SpatialAutopan1]", "shape", static_cast<double>(Shape::Corners));
+    set("[SpatialAutopan1]", "wave", static_cast<double>(Wave::Square));
+    set("[SpatialAutopan1]", "sync", 1);
+    set("[SpatialAutopan1]", "beats", 16);
+    set("[Channel1_Stem1]", "spatial_width", 0);
+    set("[Channel1_Stem1]", "spatial_autopan", 1);
+    run(5, 0, sines(440, 440, 0.5));
+    const double before = azimuthOf({ControlObject::get(ConfigKey("[Channel1_Stem1]", "spatial_x")),
+            ControlObject::get(ConfigKey("[Channel1_Stem1]", "spatial_y"))});
+    set("[Channel1_Stem1]", "spatial_orbit", 0.5);
+    run(20, 0, sines(440, 440, 0.5)); // 0.2 s at 180 degrees a second
+    const double after = azimuthOf({ControlObject::get(ConfigKey("[Channel1_Stem1]", "spatial_x")),
+            ControlObject::get(ConfigKey("[Channel1_Stem1]", "spatial_y"))});
+    EXPECT_NEAR(wrapDegrees(after - before), 36, 2);
+}
+
 TEST_F(SpatialBusTest, TheLfFeedDoesNotDependOnPosition) {
     connect(6, true);
     set("[Spatial]", "lf_crossover_hz", 100);
     const auto atFront = run(60, 1, sines(50, 50, 0.5));
     set("[Channel1_Stem3]", "spatial_azimuth", 150);
-    set("[Channel1_Stem3]", "spatial_spread", 0.7);
+    set("[Channel1_Stem3]", "spatial_width", 0);
     const auto atBack = run(60, 1, sines(50, 50, 0.5));
     const std::size_t settled = 30 * kFrames;
     const double front = rmsOf(atFront[6], settled);

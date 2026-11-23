@@ -62,8 +62,9 @@ class SpatialBasicFx : public SpatialPanel {
 /// Control XL MK3, each with 3 knobs, 1 fader and 2 buttons. Left to right:
 ///   AUTO-PAN: shape, wave, beats; size; reverse, and A/B choosing which
 ///     unit the column plays ([Spatial],autopan_focus).
-///   6 stems (deck 1 and 2: DRUMS, INST, VOCAL): pan, width, spread;
-///     volume; auto-pan, FX. The touch A/B buttons pick the unit.
+///   6 stems (decks 1 and 2, or 3 and 4 with [Spatial],deck_bank: DRUMS,
+///     INST, VOCAL): pan, width, speed (the stem's own orbit); volume;
+///     auto-pan, FX. The touch A/B buttons pick the unit.
 ///   SPATIAL FX: the SPACE, ECHO and TONE macros; MIX (dry/wet); delay on,
 ///     reverb on. Touch D/W and D+W buttons pick the mix mode.
 class SpatialBasicSurface : public QWidget {
@@ -75,6 +76,12 @@ class SpatialBasicSurface : public QWidget {
     void poll();
 
   private:
+    static constexpr int kDecks = 4;
+    void showBank(int bank);
+
     QList<SpatialBasicStem*> m_stems;
+    QList<QWidget*> m_deckGroups;
     SpatialBasicAutopan* m_pAutopan;
+    std::unique_ptr<PollingControlProxy> m_pBank;
+    int m_bank = -1;
 };

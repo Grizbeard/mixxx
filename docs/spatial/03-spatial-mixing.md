@@ -11,7 +11,7 @@ deck stems: Bass folded into Other = INST (Mixxx shows 3 stems), then stem volum
   ├─► stereo fold-down ─► pregain ─► deck EQ ─► fader×xfader ─► post-fader FX ─► stereo main / cue / record   (unchanged)
   └─► spatial tap: Drums | INST | Vocals
         each ─► same pregain ramp ─► its own copy of the deck EQ ─► same fader×xfader ramp
-             ─► its own copy of the deck QuickEffect + assigned FX units ─► VBAP pan (pan, width, spread, auto-pan, Front)
+             ─► its own copy of the deck QuickEffect + assigned FX units ─► VBAP pan (pan, width, orbit, auto-pan, Front)
                                                                          ├─► speaker bus
                                                                          ├─► LF sum (pre-pan mono)
                                                                          └─► FX (on) ─► spatial delay ─► (to reverb) ─► spatial reverb
@@ -40,7 +40,7 @@ The controls are keys on `[ChannelN_Stem1]` (Drums), `[ChannelN_Stem3]` (INST) a
 |---|---|---|
 | `spatial_azimuth` | ±180°, wraps | Pan. 0 = front, 90 = right. With auto-pan, it rotates the shape. |
 | `spatial_width` | 0–1 = 0–180° | Angle between the stem's L and R. The default (60°) is the front pair on a 6-speaker ring. |
-| `spatial_spread` | 0–1 | 0 = a point on the ring; 1 = equal on every speaker. |
+| `spatial_orbit` | −1–1 | SPEED: the stem's own simple orbit. 0 = still; right of centre clockwise, left counter-clockwise, faster towards the ends (squared, up to 2 turns a second, with a small dead zone at 0). It turns the pan, so the pan control and the dot follow it, it stops where it is when turned back to 0, and it turns any auto-pan shape the stem follows (the two stack). |
 | `spatial_fx` | toggle | On the Spatial FX unit, like a Mixxx effect-unit assign button: the stem feeds the unit post-fader, and its dry follows the unit's MIX (see Routing). |
 | `spatial_autopan` | toggle | Follow an auto-pan unit. |
 | `spatial_autopan_unit` | 1 / 2 | Which unit: A or B. |
@@ -48,7 +48,7 @@ The controls are keys on `[ChannelN_Stem1]` (Drums), `[ChannelN_Stem3]` (INST) a
 | `spatial_front` | toggle | Glides (250 ms) to the exact original stereo image: L on speaker 1, R on speaker 2. Overrides auto-pan. |
 | read-only | | `spatial_x`, `spatial_y`, `spatial_level`, `spatial_front_blend`, `spatial_active` |
 
-**The panner** is 2-D VBAP on the ring, power-normalised, with spread as a power blend toward all speakers.
+**The panner** is 2-D VBAP on the ring, power-normalised. There is no spread control: a stem always sits on the ring. Only an auto-pan shape that passes inside the ring (left ↔ right, front ↔ back, the stars) spreads the sound over the speakers around it to get there.
 - **Collapsing width:** as L and R land on the same speakers, they are trimmed up to 3 dB.
 - **Smoothing:** gains are smoothed with a 4 ms time constant, so square-wave jumps don't click.
 
@@ -190,14 +190,17 @@ stem dry ──► × (D/W: 1 − MIX, D+W: 1) ──► speakers
   - After that it remembers its screen, size and full-screen state. It reopens at start-up if it was open when Mixxx quit.
   - DJ keyboard shortcuts still work while it has focus.
 - **Room view:**
-  - Each stem is a dot: colour = stem, ring = deck (deck 1 tan, deck 2 teal), letter D / I / V.
+  - Each deck has its own band of concentric lanes, in the deck's colour: **deck 1 blue, deck 2 red, deck 3 green, deck 4 orange**, from the outside in. A stem track has three nested lanes (D, I, V from the outside in); a stereo track has one, its dot labelled with the deck number. The deck's number sits on its band at front left.
+  - Every source is a dot on its own lane, at its pan. On an auto-pan shape that passes inside the ring the dot moves inwards too, and the shape's path is drawn on the stem's lane.
+  - All four decks are always shown, whichever pair the strips show.
   - Arcs show its width (L / R), with live speaker glow and an LF meter.
   - Dashed lines show auto-pan paths; ECHO marks where the delay is placing echoes.
 - **Touch:**
-  - Drag a dot: angle = pan, distance from the centre = spread. With auto-pan, dragging turns the shape.
+  - Drag a dot to pan it, or touch anywhere on its lane and the dot jumps there. With auto-pan, dragging turns the shape.
   - Double-tap a dot to toggle Front.
   - Every finger drags its own dot or fader, so several can move at once.
-- **Deck strips:** volume, pan, width, spread, AUTO with A / B, offset, FX and FRONT, and ALL FRONT per deck.
+- **Deck strips:** volume, pan, width, SPEED, AUTO with A / B, offset, FX and FRONT, and ALL FRONT per deck.
+- **DECKS 1 · 2 / DECKS 3 · 4** in the top bar choose which pair of decks the strips (Advanced) and stem columns (Basic) show (`[Spatial],deck_bank`, remembered; a controller can switch it too).
 - **SPATIAL FX tab:** laid out like a rackmount effects unit.
   - **Header:** DELAY and REVERB selectors (each shows `· ON` while its unit is on, whichever is on show), and the program display: the current preset's name, FACTORY or USER and its number, or CUSTOM when the settings match no preset. PREV / NEXT step through the presets; tap the display for the full list; SAVE and DELETE beside it.
   - **Faceplates:** the delay in **cyan**, the reverb in **violet**, so it is always clear which one is showing. Every setting is a knob, grouped in captioned sections, with small buttons under a knob only for switches:
@@ -218,7 +221,7 @@ stem dry ──► × (D/W: 1 − MIX, D+W: 1) ──► speakers
 | Column | Knob 1 | Knob 2 | Knob 3 | Fader | Button 1 | Button 2 |
 |---|---|---|---|---|---|---|
 | 1 AUTO-PAN | `shape` | `wave` | `beats` | `size` | `direction` (reverse) | `[Spatial],autopan_focus` (A / B) |
-| 2-4 deck 1 DRUMS / INST / VOCAL, 5-7 deck 2 | `spatial_azimuth` (pan) | `spatial_width` | `spatial_spread` | `volume` | `spatial_autopan` | `spatial_fx` |
+| 2-4 deck 1 (or 3) DRUMS / INST / VOCAL, 5-7 deck 2 (or 4) | `spatial_azimuth` (pan) | `spatial_width` | `spatial_orbit` (SPEED) | `volume` | `spatial_autopan` | `spatial_fx` |
 | 8 SPATIAL FX | `[SpatialFX],space` | `[SpatialFX],echo` | `[SpatialFX],tone` | `[SpatialFX],mix` (dry/wet) | `[SpatialDelay],enabled` | `[SpatialReverb],enabled` |
 
 - **PRESETS** at the foot of the AUTO-PAN and SPATIAL FX columns opens that tool's preset list; tap one to load it. Auto-pan presets load onto the unit the column is playing. These buttons are touch only, not on the controller.

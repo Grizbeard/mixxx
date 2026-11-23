@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <memory>
 
 #include "engine/spatial/spatialcontrols.h"
@@ -50,7 +52,12 @@ constexpr double kBandCrossoverHz = 700;
 /// carries the folded-in Bass, Vocals = Stem4; a stereo track uses Stem3):
 ///   spatial_azimuth   pan, degrees, 0 = front, wraps (±180)
 ///   spatial_width     0..1 = 0..180° between the stem's L and R
-///   spatial_spread    0 = a point on the ring, 1 = every speaker
+///   spatial_orbit     -1..1: a simple orbit of the stem's own, 0 = still,
+///                     right = clockwise, left = counter-clockwise, faster
+///                     further out. It turns the pan, so it also turns any
+///                     auto-pan shape the stem follows.
+///   A stem always sits on the ring (no spread); only auto-pan shapes that
+///   pass inside the ring use the speakers around it to get there.
 ///   spatial_fx        on the Spatial FX unit: the stem feeds it post-fader,
 ///                     and its dry follows the unit's mix ([SpatialFX])
 ///   spatial_autopan   follow an auto-pan unit; the pan rotates its shape
@@ -64,6 +71,18 @@ class SpatialSource {
     static constexpr double kFrontGlideSeconds = 0.25;
     static constexpr double kGainSmoothingSeconds = 0.004;
     static constexpr int kSubBlock = 32;
+    /// Fastest orbit: two turns a second.
+    static constexpr double kMaxOrbitDegreesPerSecond = 720;
+
+    /// The orbit speed of a spatial_orbit value: squared, so the middle of
+    /// the knob has fine slow speeds, with a small dead zone around 0.
+    static double orbitDegreesPerSecond(double orbit) {
+        orbit = std::clamp(orbit, -1.0, 1.0);
+        if (std::abs(orbit) < 0.02) {
+            return 0;
+        }
+        return (orbit < 0 ? -1 : 1) * orbit * orbit * kMaxOrbitDegreesPerSecond;
+    }
 
     explicit SpatialSource(const QString& group);
 
@@ -89,7 +108,7 @@ class SpatialSource {
     const QString m_group;
     std::unique_ptr<ControlPotmeter> m_pAzimuth;
     std::unique_ptr<ControlPotmeter> m_pWidth;
-    std::unique_ptr<ControlPotmeter> m_pSpread;
+    std::unique_ptr<ControlPotmeter> m_pOrbit;
     std::unique_ptr<ControlPushButton> m_pFx;
     std::unique_ptr<ControlPushButton> m_pAutopan;
     std::unique_ptr<ControlPotmeter> m_pAutopanUnit;
@@ -105,6 +124,8 @@ class SpatialSource {
     std::array<float, kMaxSpeakers> m_gainLeft{};
     std::array<float, kMaxSpeakers> m_gainRight{};
     bool m_gainsValid = false;
+    // How far the orbit turns the pan over this callback, in degrees.
+    double m_orbitStep = 0;
     // Dual band: the low band's gains minus the main gains, applied to the
     // low-passed input, so equal gains reduce exactly to one band.
     std::array<float, kMaxSpeakers> m_lowDeltaLeft{};

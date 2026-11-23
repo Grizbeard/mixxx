@@ -54,10 +54,23 @@ inline QString colorGroupForSource(int deck, int slot) {
     return QStringLiteral("[Channel%1_Stem%2]").arg(deck + 1).arg(kStem[slot]);
 }
 
-/// Deck identity in the spatial view: odd decks tan, even decks teal, so
-/// the two decks' stems tell apart on the ring.
+/// Deck identity in the spatial view (deck 1-based): 1 blue, 2 red,
+/// 3 green, 4 orange.
+inline const QColor kDeck1{0x2e, 0x8c, 0xff};
+inline const QColor kDeck2{0xe8, 0x3c, 0x3c};
+inline const QColor kDeck3{0x3c, 0xc0, 0x4a};
+inline const QColor kDeck4{0xff, 0x8c, 0x1a};
 inline QColor deckColor(int deck) {
-    return deck % 2 == 1 ? kDeck12 : kDeck34;
+    switch (deck) {
+    case 1:
+        return kDeck1;
+    case 2:
+        return kDeck2;
+    case 3:
+        return kDeck3;
+    default:
+        return kDeck4;
+    }
 }
 
 /// Auto-pan units: A green, B orange (deeper than the FRONT / SYNC orange),

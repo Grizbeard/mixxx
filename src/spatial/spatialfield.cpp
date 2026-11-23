@@ -20,26 +20,27 @@ using namespace mixxx::spatial;
 
 namespace {
 
-constexpr double kDotRadius = 19;
-constexpr double kGrabRadius = 46; // generous touch target
+constexpr double kStemDotRadius = 12;
+constexpr double kTrackDotRadius = 16;
+constexpr double kGrabRadius = 30;
 constexpr int kMouseId = -2;
 constexpr qint64 kDoubleTapMs = 350;
+
+// The decks' bands of lanes, from the outside in: a band each, with three
+// nested lanes for stems (DRUMS, INST, VOCAL) or one for a stereo track.
+constexpr double kOuterLane = 0.93;
+constexpr double kBandWidth = 0.165;
+constexpr double kLaneSpacing = 0.05;
+
+double laneRadius(int deck, int slot, bool stems) {
+    const double outer = kOuterLane - deck * kBandWidth;
+    return stems ? outer - slot * kLaneSpacing : outer - kLaneSpacing;
+}
 
 const char* const kSlotLetters[] = {"D", "I", "V"};
 
 std::unique_ptr<PollingControlProxy> makePoll(const QString& group, const QString& key) {
     return std::make_unique<PollingControlProxy>(group, key, ControlFlag::AllowMissingOrInvalid);
-}
-
-QColor defaultStemColor(int slot) {
-    switch (slot) {
-    case 0:
-        return kDrums;
-    case 1:
-        return kInstruments;
-    default:
-        return kVocals;
-    }
 }
 
 bool fromTouchScreen(const QMouseEvent* pEvent) {
@@ -81,8 +82,12 @@ SpatialField::SpatialField(int decks, QWidget* pParent)
     m_pDelaySize = makePoll("[SpatialDelay]", "size");
     m_pDelayEnabled = makePoll("[SpatialDelay]", "enabled");
 
+    m_loaded.assign(decks, false);
+    m_stems.assign(decks, false);
     for (int deck = 0; deck < decks; ++deck) {
         m_pStemCount.push_back(makePoll(QStringLiteral("[Channel%1]").arg(deck + 1), "stem_count"));
+        m_pTrackLoaded.push_back(
+                makePoll(QStringLiteral("[Channel%1]").arg(deck + 1), "track_loaded"));
         for (int slot = 0; slot < EngineSpatialOutput::kSlots; ++slot) {
             const QString group = EngineSpatialOutput::sourceGroup(deck, slot);
             Source source;
@@ -94,20 +99,15 @@ SpatialField::SpatialField(int decks, QWidget* pParent)
             source.pActive = makePoll(group, "spatial_active");
             source.pAzimuth = makePoll(group, "spatial_azimuth");
             source.pWidth = makePoll(group, "spatial_width");
-            source.pSpread = makePoll(group, "spatial_spread");
             source.pAutopan = makePoll(group, "spatial_autopan");
             source.pUnit = makePoll(group, "spatial_autopan_unit");
             source.pFront = makePoll(group, "spatial_front");
             source.pFrontBlend = makePoll(group, "spatial_front_blend");
-            source.pColor = makePoll(colorGroupForSource(deck, slot), "color");
             source.pSend = makePoll(group, "spatial_fx");
             source.pSetAzimuth = new ControlProxy(group, "spatial_azimuth", this,
                     ControlFlag::NoAssertIfMissing);
-            source.pSetSpread = new ControlProxy(group, "spatial_spread", this,
-                    ControlFlag::NoAssertIfMissing);
             source.pSetFront = new ControlProxy(group, "spatial_front", this,
                     ControlFlag::NoAssertIfMissing);
-            source.color = defaultStemColor(slot);
             m_sources.push_back(std::move(source));
         }
     }
@@ -123,6 +123,14 @@ double SpatialField::ringRadius() const {
 QPointF SpatialField::toScreen(QPointF unit) const {
     const double r = ringRadius();
     return {width() / 2.0 + unit.x() * r, height() / 2.0 - unit.y() * r};
+}
+
+QPointF SpatialField::dotPosition(const Source& source) const {
+    return source.position * source.lane;
+}
+
+double SpatialField::dotRadius(const Source& source) const {
+    return m_stems[source.deck] ? kStemDotRadius : kTrackDotRadius;
 }
 
 QPointF SpatialField::toUnit(QPointF screen) const {
@@ -156,9 +164,17 @@ void SpatialField::poll() {
     m_headphones = m_pHeadphones->get() > 0;
     out << m_speakers << m_lf << m_headphones;
 
+    for (int deck = 0; deck < m_decks; ++deck) {
+        m_stems[deck] = m_pStemCount[deck]->get() > 0;
+        m_loaded[deck] = m_pTrackLoaded[deck]->get() > 0;
+        out << m_stems[deck] << m_loaded[deck];
+    }
     for (Source& source : m_sources) {
-        const bool stems = m_pStemCount[source.deck]->get() > 0;
+        const bool stems = m_stems[source.deck];
+        // A stereo track plays as the INST source, on the deck's one lane.
         source.active = source.pActive->get() > 0 && (stems || source.slot == 1);
+        source.shown = source.active || (m_loaded[source.deck] && (stems || source.slot == 1));
+        source.lane = laneRadius(source.deck, source.slot, stems);
         source.azimuth = source.pAzimuth->get();
         source.width = source.pWidth->get();
         source.autopan = source.pAutopan->get() > 0;
@@ -168,14 +184,11 @@ void SpatialField::poll() {
         if (source.active) {
             source.position = QPointF(source.pX->get(), source.pY->get());
         } else {
-            const Point p = pointAtAzimuth(source.azimuth, 1 - source.pSpread->get());
+            const Point p = pointAtAzimuth(source.azimuth, 1);
             source.position = QPointF(p.x, p.y);
         }
-        const double color = source.pColor->get();
-        source.color = color > 0 && stems ? QColor::fromRgb(static_cast<QRgb>(color))
-                                           : defaultStemColor(source.slot);
-        out << source.active << source.position << source.width << source.autopan
-            << source.unit << source.front << source.level << source.color;
+        out << source.active << source.shown << source.position << source.width
+            << source.autopan << source.unit << source.front << source.level;
     }
 
     bool echo = false;
@@ -201,32 +214,54 @@ void SpatialField::poll() {
     }
 }
 
-int SpatialField::sourceAt(QPointF screen) const {
+int SpatialField::sourceAt(QPointF screen, bool* pOnLane) const {
+    const auto taken = [this](int index) {
+        for (const Grab& g : m_grabs) {
+            if (g.source == index) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // A dot under the finger first.
     int best = -1;
     double bestDistance = kGrabRadius;
     for (int i = 0; i < static_cast<int>(m_sources.size()); ++i) {
         const Source& source = m_sources[i];
-        if (!source.active && m_pStemCount[source.deck]->get() <= 0 && source.slot != 1) {
+        if (!source.shown || taken(i)) {
             continue;
         }
-        bool taken = false;
-        for (const Grab& g : m_grabs) {
-            taken = taken || g.source == i;
-        }
-        if (taken) {
-            continue;
-        }
-        const double distance = QLineF(screen, toScreen(source.position)).length();
+        const double distance = QLineF(screen, toScreen(dotPosition(source))).length();
         if (distance < bestDistance) {
             best = i;
             bestDistance = distance;
         }
     }
+    if (best >= 0) {
+        *pOnLane = false;
+        return best;
+    }
+    // Else the lane under the finger: the nearest, within half a lane.
+    const double radius = radiusOf({toUnit(screen).x(), toUnit(screen).y()});
+    double bestGap = kLaneSpacing / 2;
+    for (int i = 0; i < static_cast<int>(m_sources.size()); ++i) {
+        const Source& source = m_sources[i];
+        if (!source.shown || taken(i)) {
+            continue;
+        }
+        const double gap = std::abs(radius - source.lane);
+        if (gap < bestGap) {
+            best = i;
+            bestGap = gap;
+        }
+    }
+    *pOnLane = best >= 0;
     return best;
 }
 
 void SpatialField::grab(int id, QPointF screen) {
-    const int index = sourceAt(screen);
+    bool onLane = false;
+    const int index = sourceAt(screen, &onLane);
     if (index < 0) {
         return;
     }
@@ -238,7 +273,12 @@ void SpatialField::grab(int id, QPointF screen) {
     }
     m_lastTapSource = index;
     m_lastTapMs = now;
-    m_grabs.insert(id, Grab{index, toScreen(m_sources[index].position) - screen});
+    // On a dot the drag is relative; on the lane the dot jumps to the finger.
+    m_grabs.insert(id,
+            Grab{index, onLane ? QPointF() : toScreen(dotPosition(m_sources[index])) - screen});
+    if (onLane) {
+        drag(id, screen);
+    }
     m_selected = index;
     emit sourceTouched(m_sources[index].deck, m_sources[index].slot);
     update();
@@ -252,17 +292,12 @@ void SpatialField::drag(int id, QPointF screen) {
     Source& source = m_sources[it->source];
     const QPointF unit = toUnit(screen + it->offset);
     const Point p{unit.x(), unit.y()};
-    const double radius = std::min(1.0, radiusOf(p));
     if (source.front) {
         source.pSetFront->set(0);
     }
-    if (radius > 0.02) {
+    // The angle pans the stem (with auto-pan it turns the shape).
+    if (radiusOf(p) > 0.02) {
         source.pSetAzimuth->set(azimuthOf(p));
-    }
-    // With auto-pan the drag turns the shape; otherwise distance from the
-    // centre sets the spread.
-    if (!source.autopan) {
-        source.pSetSpread->set(1 - radius);
     }
 }
 
@@ -331,6 +366,32 @@ void SpatialField::mouseReleaseEvent(QMouseEvent* pEvent) {
     }
 }
 
+void SpatialField::paintLanes(QPainter& p) {
+    const QPointF centre(width() / 2.0, height() / 2.0);
+    const double r = ringRadius();
+    for (int deck = 0; deck < m_decks; ++deck) {
+        QColor color = deckColor(deck + 1);
+        color.setAlphaF(m_loaded[deck] ? 0.32 : 0.10);
+        p.setPen(QPen(color, m_loaded[deck] ? 1.6 : 1.0));
+        p.setBrush(Qt::NoBrush);
+        const int lanes = m_stems[deck] ? EngineSpatialOutput::kSlots : 1;
+        double innermost = 1;
+        for (int slot = 0; slot < lanes; ++slot) {
+            const double lane = laneRadius(deck, m_stems[deck] ? slot : 1, m_stems[deck]);
+            p.drawEllipse(centre, lane * r, lane * r);
+            innermost = lane;
+        }
+        // The deck's number where its band meets the front-left diagonal.
+        const Point at = pointAtAzimuth(-45, innermost - kLaneSpacing * 0.55);
+        color.setAlphaF(m_loaded[deck] ? 0.9 : 0.3);
+        p.setPen(color);
+        p.setFont(styleFont(10, true));
+        const QPointF label = toScreen(QPointF(at.x, at.y));
+        p.drawText(QRectF(label.x() - 8, label.y() - 7, 16, 14), Qt::AlignCenter,
+                QString::number(deck + 1));
+    }
+}
+
 void SpatialField::paintSpeakers(QPainter& p) {
     for (int i = 0; i < m_speakers; ++i) {
         const Point unit = pointAtAzimuth(m_azimuths[i], 1.0);
@@ -382,13 +443,13 @@ void SpatialField::paintSpeakers(QPainter& p) {
 void SpatialField::paintPaths(QPainter& p) {
     // Each auto-pan unit's shape, as each enrolled stem sees it (rotated by
     // its pan), drawn once per distinct rotation.
-    QList<QPair<int, int>> drawn;
+    QList<QString> drawn;
     for (const Source& source : m_sources) {
         if (!source.autopan || !source.active) {
             continue;
         }
         const int rotation = static_cast<int>(std::lround(source.azimuth));
-        const QPair<int, int> key(source.unit, rotation);
+        const QString key = QStringLiteral("%1/%2/%3").arg(source.unit).arg(rotation).arg(source.lane);
         if (drawn.contains(key)) {
             continue;
         }
@@ -397,7 +458,8 @@ void SpatialField::paintPaths(QPainter& p) {
                 static_cast<int>(std::lround(m_pAutopanShape[source.unit - 1]->get())),
                 0,
                 kShapeCount - 1));
-        const double size = m_pAutopanSize[source.unit - 1]->get();
+        // On the stem's lane: the lane is its ring.
+        const double size = m_pAutopanSize[source.unit - 1]->get() * source.lane;
         QColor color = unitColor(source.unit);
         color.setAlphaF(0.45);
         if (shape == Shape::Random) {
@@ -462,19 +524,21 @@ void SpatialField::paintPaths(QPainter& p) {
 }
 
 void SpatialField::paintSource(QPainter& p, const Source& source, bool selected) {
-    const QPointF centre = toScreen(source.position);
+    const QPointF position = dotPosition(source);
+    const QPointF centre = toScreen(position);
     const QColor deck = deckColor(source.deck + 1);
-    const double alpha = source.active ? 1.0 : 0.35;
+    const double alpha = source.active ? 1.0 : 0.4;
+    const double dot = dotRadius(source);
 
     // Width: the stem's L and R either side of the centre, on its arc.
-    const Point unit{source.position.x(), source.position.y()};
+    const Point unit{position.x(), position.y()};
     const double radius = radiusOf(unit);
     if (source.active && radius > 0.08 && source.width > 0.01) {
         const double az = azimuthOf(unit);
         const double half = source.width * 90;
         const double r = radius * ringRadius();
         const QRectF arcBox(width() / 2.0 - r, height() / 2.0 - r, 2 * r, 2 * r);
-        QColor arc = source.color;
+        QColor arc = deck;
         arc.setAlphaF(0.55);
         p.setPen(QPen(arc, 4, Qt::SolidLine, Qt::RoundCap));
         p.setBrush(Qt::NoBrush);
@@ -492,46 +556,42 @@ void SpatialField::paintSource(QPainter& p, const Source& source, bool selected)
 
     // Level glow
     if (source.active && source.level > 0.01) {
-        QRadialGradient glow(centre, kDotRadius * 2.2);
-        QColor c = source.color;
+        QRadialGradient glow(centre, dot * 2.2);
+        QColor c = deck;
         c.setAlphaF(std::min(0.7, source.level));
         glow.setColorAt(0, c);
         glow.setColorAt(1, QColor(0, 0, 0, 0));
         p.setPen(Qt::NoPen);
         p.setBrush(glow);
-        p.drawEllipse(centre, kDotRadius * 2.2, kDotRadius * 2.2);
+        p.drawEllipse(centre, dot * 2.2, dot * 2.2);
     }
 
-    QColor fill = source.color;
+    QColor fill = deck;
     fill.setAlphaF(source.active ? 0.95 : 0.0);
     QColor ring = deck;
     ring.setAlphaF(alpha);
-    p.setPen(QPen(ring, selected ? 4 : 2.5));
+    p.setPen(QPen(selected ? QColor(Qt::white) : ring, selected ? 2.5 : 2));
     p.setBrush(fill);
-    p.drawEllipse(centre, kDotRadius, kDotRadius);
+    p.drawEllipse(centre, dot, dot);
 
-    p.setFont(styleFont(15, true));
+    // Stems by letter; a stereo track by its deck number.
+    p.setFont(styleFont(m_stems[source.deck] ? 11 : 13, true));
     p.setPen(source.active ? QColor(Qt::black) : ring);
-    p.drawText(QRectF(centre.x() - kDotRadius, centre.y() - kDotRadius, 2 * kDotRadius,
-                       2 * kDotRadius),
+    p.drawText(QRectF(centre.x() - dot, centre.y() - dot, 2 * dot, 2 * dot),
             Qt::AlignCenter,
-            kSlotLetters[source.slot]);
-    // Deck number badge
-    p.setFont(styleFont(10, true));
-    p.setPen(ring);
-    p.drawText(QRectF(centre.x() + kDotRadius * 0.6, centre.y() - kDotRadius * 1.5, 14, 12),
-            Qt::AlignCenter,
-            QString::number(source.deck + 1));
+            m_stems[source.deck] ? QString::fromLatin1(kSlotLetters[source.slot])
+                                 : QString::number(source.deck + 1));
     if (source.front) {
+        p.setFont(styleFont(9, true));
         p.setPen(kHotOrange);
-        p.drawText(QRectF(centre.x() - kDotRadius * 1.3, centre.y() - kDotRadius * 1.5, 14, 12),
+        p.drawText(QRectF(centre.x() - dot * 1.6, centre.y() - dot * 1.7, 12, 11),
                 Qt::AlignCenter,
                 QStringLiteral("F"));
     }
     if (source.autopan) {
         p.setPen(QPen(ring, 1.2, Qt::DotLine));
         p.setBrush(Qt::NoBrush);
-        p.drawEllipse(centre, kDotRadius + 5, kDotRadius + 5);
+        p.drawEllipse(centre, dot + 4, dot + 4);
     }
 }
 
@@ -553,7 +613,6 @@ void SpatialField::paintEvent(QPaintEvent* pEvent) {
     p.drawEllipse(centre, r, r);
     p.setPen(QPen(QColor(0x2a, 0x2a, 0x2a), 1, Qt::DotLine));
     p.setBrush(Qt::NoBrush);
-    p.drawEllipse(centre, r / 2, r / 2);
     p.drawLine(QPointF(centre.x(), centre.y() - r), QPointF(centre.x(), centre.y() + r));
     p.drawLine(QPointF(centre.x() - r, centre.y()), QPointF(centre.x() + r, centre.y()));
     p.setPen(kLabelDim);
@@ -570,15 +629,14 @@ void SpatialField::paintEvent(QPaintEvent* pEvent) {
                              : tr("Spatial output not assigned (Preferences > Sound Hardware)"));
     }
 
+    paintLanes(p);
     paintSpeakers(p);
     paintPaths(p);
     // Inactive first, so playing stems sit on top.
     for (int pass = 0; pass < 2; ++pass) {
         for (int i = 0; i < static_cast<int>(m_sources.size()); ++i) {
             const Source& source = m_sources[i];
-            const bool shown = source.active ||
-                    (m_pStemCount[source.deck]->get() > 0 || source.slot == 1);
-            if (shown && source.active == (pass == 1)) {
+            if (source.shown && source.active == (pass == 1)) {
                 paintSource(p, source, i == m_selected);
             }
         }
