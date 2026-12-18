@@ -1671,6 +1671,7 @@ add_library(
   src/util/mac.cpp
   src/util/moc_included_test.cpp
   src/util/movinginterquartilemean.cpp
+  src/util/nmcli.cpp
   src/util/rangelist.cpp
   src/util/readaheadsamplebuffer.cpp
   src/util/ringdelaybuffer.cpp
@@ -1822,6 +1823,7 @@ add_library(
   src/widget/wwidget.cpp
   src/widget/wwidgetgroup.cpp
   src/widget/wwidgetstack.cpp
+  src/widget/wwifisettings.cpp
   src/controllers/scripting/javascriptplayerproxy.cpp
   src/controllers/scripting/javascriptplayerproxy.h
 )
@@ -3006,6 +3008,7 @@ if(BUILD_TESTING)
     src/test/uuid_test.cpp
     src/test/wbatterytest.cpp
     src/test/wonscreenkeyboard_test.cpp
+    src/test/nmcli_test.cpp
     src/test/wpushbutton_test.cpp
     src/test/wwidgetstack_test.cpp
     src/util/moc_included_test.cpp

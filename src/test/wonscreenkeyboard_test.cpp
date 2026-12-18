@@ -59,6 +59,48 @@ TEST_F(WOnScreenKeyboardTest, keysNeverTakeTheFocus) {
     }
 }
 
+TEST(WOnScreenKeyboardFullTest, typesAnyPrintableAscii) {
+    WOnScreenKeyboard keyboard(nullptr, WOnScreenKeyboard::Layout::Full);
+    QLineEdit lineEdit;
+    keyboard.setTarget(&lineEdit);
+    auto press = [&keyboard](const QString& label) {
+        for (QPushButton* pKey : keyboard.findChildren<QPushButton*>()) {
+            if (pKey->text() == label && pKey->isEnabled()) {
+                pKey->click();
+                return;
+            }
+        }
+        ADD_FAILURE() << "no key " << label.toStdString();
+    };
+    EXPECT_EQ(44, keyboard.findChildren<QPushButton*>().size());
+
+    press(QStringLiteral("a"));
+    press(QStringLiteral("⇧"));
+    press(QStringLiteral("B"));
+    press(QStringLiteral("C"));
+    press(QStringLiteral("⇧"));
+    press(QStringLiteral("d"));
+    press(QStringLiteral("7"));
+    press(QStringLiteral("#+="));
+    // On the symbols page shift does nothing, and the digits row is symbols.
+    for (const QString& key : {"!", "@", "\\", "\"", "~", "`", "?", "|"}) {
+        press(key);
+    }
+    press(QStringLiteral("abc"));
+    press(QStringLiteral("space"));
+    press(QStringLiteral("z"));
+    EXPECT_EQ(QStringLiteral("aBCd7!@\\\"~`?| z"), lineEdit.text());
+
+    // With its own target, done sends one Return, not the search box's two.
+    int returns = 0;
+    QObject::connect(&lineEdit, &QLineEdit::returnPressed, [&returns]() {
+        ++returns;
+    });
+    lineEdit.setFocus();
+    press(QStringLiteral("done"));
+    EXPECT_EQ(1, returns);
+}
+
 TEST_F(WOnScreenKeyboardTest, withNothingFocusedKeysDoNothing) {
     press(QStringLiteral("a"));
     press(QStringLiteral("done"));

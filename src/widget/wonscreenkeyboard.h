@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QPointer>
 #include <QString>
 #include <QWidget>
@@ -17,7 +18,16 @@ class QPushButton;
 class WOnScreenKeyboard : public QWidget, public WBaseWidget {
     Q_OBJECT
   public:
-    explicit WOnScreenKeyboard(QWidget* pParent = nullptr);
+    enum class Layout {
+        /// Lower case letters, digits and - . ' : enough for a search, which
+        /// ignores case.
+        Search,
+        /// Adds shift and a page of symbols, so that any printable ASCII text
+        /// can be typed, e.g. a Wi-Fi password.
+        Full,
+    };
+
+    explicit WOnScreenKeyboard(QWidget* pParent = nullptr, Layout layout = Layout::Search);
 
     /// Type into pTarget rather than into the focused widget.
     void setTarget(QWidget* pTarget) {
@@ -28,15 +38,29 @@ class WOnScreenKeyboard : public QWidget, public WBaseWidget {
     bool event(QEvent* pEvent) override;
 
   private:
+    /// A key that types a character: one on the letters page (whose case
+    /// shift changes), and on the symbols page another one, or none.
+    struct CharacterKey {
+        QPushButton* pButton;
+        QChar character;
+        QChar symbol;
+    };
+
     QPushButton* addKey(const QString& label,
             const QString& objectName,
             int row,
             int column,
             int columnSpan = 1);
+    void addCharacterKey(QChar character, QChar symbol, int row, int column);
     QWidget* target() const;
     void sendKey(int key, const QString& text);
     void clearText();
     void done();
+    void updateLabels();
 
+    const Layout m_layout;
+    QList<CharacterKey> m_characterKeys;
+    QPushButton* m_pShift = nullptr;
+    QPushButton* m_pSymbols = nullptr;
     QPointer<QWidget> m_pTarget;
 };

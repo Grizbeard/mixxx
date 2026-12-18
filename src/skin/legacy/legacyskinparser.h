@@ -126,6 +126,7 @@ class LegacySkinParser : public QObject, public SkinParser {
     QWidget* parseTableView(const QDomElement& node);
     QWidget* parseSearchBox(const QDomElement& node);
     QWidget* parseOnScreenKeyboard(const QDomElement& node);
+    QWidget* parseWifiSettings(const QDomElement& node);
     QWidget* parseLibrary(const QDomElement& node);
     QWidget* parseLibrarySidebar(const QDomElement& node);
     QWidget* parseBattery(const QDomElement& node);

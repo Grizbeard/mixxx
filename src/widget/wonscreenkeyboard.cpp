@@ -7,6 +7,7 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPushButton>
+#include <utility>
 
 #include "moc_wonscreenkeyboard.cpp"
 
@@ -15,37 +16,47 @@ namespace {
 constexpr int kColumns = 10;
 
 // Search text is matched without regard to case, so there is no shift.
-const QString kRows[] = {
+const QString kSearchRows[] = {
         QStringLiteral("1234567890"),
         QStringLiteral("qwertyuiop"),
         QStringLiteral("asdfghjkl"),
         QStringLiteral("zxcvbnm-.'"),
 };
 
+// The full layout: the letters page, and under each key what it types on the
+// symbols page. Between them they cover printable ASCII. The fourth row starts
+// with shift, so its characters start in the second column.
+const QString kFullRows[] = {
+        QStringLiteral("1234567890"),
+        QStringLiteral("qwertyuiop"),
+        QStringLiteral("asdfghjkl"),
+        QStringLiteral("zxcvbnm-."),
+};
+const QString kFullSymbolRows[] = {
+        QStringLiteral("!@#$%^&*()"),
+        QStringLiteral("-_=+[]{}\\|"),
+        QStringLiteral(";:'\",.<>/"),
+        QStringLiteral("?`~"),
+};
+
 int keyForCharacter(QChar c) {
     if (c >= QLatin1Char('a') && c <= QLatin1Char('z')) {
         return Qt::Key_A + (c.unicode() - 'a');
     }
-    if (c >= QLatin1Char('0') && c <= QLatin1Char('9')) {
-        return Qt::Key_0 + (c.unicode() - '0');
+    // Qt's key codes for the rest of printable ASCII are the characters'
+    // own codes.
+    if (c.unicode() >= 0x20 && c.unicode() <= 0x7e) {
+        return c.unicode();
     }
-    switch (c.unicode()) {
-    case '-':
-        return Qt::Key_Minus;
-    case '.':
-        return Qt::Key_Period;
-    case '\'':
-        return Qt::Key_Apostrophe;
-    default:
-        return Qt::Key_unknown;
-    }
+    return Qt::Key_unknown;
 }
 
 } // namespace
 
-WOnScreenKeyboard::WOnScreenKeyboard(QWidget* pParent)
+WOnScreenKeyboard::WOnScreenKeyboard(QWidget* pParent, Layout layout)
         : QWidget(pParent),
-          WBaseWidget(this) {
+          WBaseWidget(this),
+          m_layout(layout) {
     // Tapping the keyboard itself must leave the focus where it is.
     setFocusPolicy(Qt::NoFocus);
     auto* pLayout = new QGridLayout(this);
@@ -55,16 +66,19 @@ WOnScreenKeyboard::WOnScreenKeyboard(QWidget* pParent)
         pLayout->setColumnStretch(column, 1);
     }
 
+    const bool full = m_layout == Layout::Full;
+    const QString* rows = full ? kFullRows : kSearchRows;
     int row = 0;
-    for (const QString& characters : kRows) {
-        for (int column = 0; column < characters.size(); ++column) {
-            const QChar c = characters.at(column);
-            QPushButton* pKey = addKey(QString(c), QStringLiteral("KeyboardKey"), row, column);
-            connect(pKey, &QPushButton::clicked, this, [this, c]() {
-                sendKey(keyForCharacter(c), QString(c));
-            });
+    for (; row < 4; ++row) {
+        const QString& characters = rows[row];
+        const QString symbols = full ? kFullSymbolRows[row] : QString();
+        const int firstColumn = full && row == 3 ? 1 : 0;
+        for (int i = 0; i < characters.size(); ++i) {
+            addCharacterKey(characters.at(i),
+                    i < symbols.size() ? symbols.at(i) : QChar(),
+                    row,
+                    firstColumn + i);
         }
-        ++row;
     }
 
     // Backspace ends the row with nine letters, where a keyboard has it.
@@ -77,20 +91,37 @@ WOnScreenKeyboard::WOnScreenKeyboard(QWidget* pParent)
         sendKey(Qt::Key_Backspace, QString());
     });
 
-    connect(addKey(QStringLiteral("clear"), QStringLiteral("KeyboardAction"), row, 0, 2),
-            &QPushButton::clicked,
-            this,
-            &WOnScreenKeyboard::clearText);
-    connect(addKey(QStringLiteral("space"), QStringLiteral("KeyboardSpace"), row, 2, 6),
-            &QPushButton::clicked,
-            this,
-            [this]() {
-                sendKey(Qt::Key_Space, QStringLiteral(" "));
-            });
+    auto connectSpace = [this](QPushButton* pSpace) {
+        connect(pSpace, &QPushButton::clicked, this, [this]() {
+            sendKey(Qt::Key_Space, QStringLiteral(" "));
+        });
+    };
+    if (full) {
+        // Shift stays on until it is tapped again, which suits a password
+        // with several capitals better than a shift that lets go.
+        m_pShift = addKey(QStringLiteral("⇧"), QStringLiteral("KeyboardAction"), 3, 0);
+        m_pShift->setCheckable(true);
+        connect(m_pShift, &QPushButton::toggled, this, &WOnScreenKeyboard::updateLabels);
+        m_pSymbols = addKey(QStringLiteral("#+="), QStringLiteral("KeyboardAction"), row, 0, 2);
+        m_pSymbols->setCheckable(true);
+        connect(m_pSymbols, &QPushButton::toggled, this, &WOnScreenKeyboard::updateLabels);
+        connect(addKey(QStringLiteral("clear"), QStringLiteral("KeyboardAction"), row, 2, 2),
+                &QPushButton::clicked,
+                this,
+                &WOnScreenKeyboard::clearText);
+        connectSpace(addKey(QStringLiteral("space"), QStringLiteral("KeyboardSpace"), row, 4, 4));
+    } else {
+        connect(addKey(QStringLiteral("clear"), QStringLiteral("KeyboardAction"), row, 0, 2),
+                &QPushButton::clicked,
+                this,
+                &WOnScreenKeyboard::clearText);
+        connectSpace(addKey(QStringLiteral("space"), QStringLiteral("KeyboardSpace"), row, 2, 6));
+    }
     connect(addKey(QStringLiteral("done"), QStringLiteral("KeyboardAction"), row, 8, 2),
             &QPushButton::clicked,
             this,
             &WOnScreenKeyboard::done);
+    updateLabels();
 }
 
 QPushButton* WOnScreenKeyboard::addKey(const QString& label,
@@ -104,6 +135,39 @@ QPushButton* WOnScreenKeyboard::addKey(const QString& label,
     pKey->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     static_cast<QGridLayout*>(layout())->addWidget(pKey, row, column, 1, columnSpan);
     return pKey;
+}
+
+void WOnScreenKeyboard::addCharacterKey(QChar character, QChar symbol, int row, int column) {
+    QPushButton* pKey = addKey(QString(character), QStringLiteral("KeyboardKey"), row, column);
+    m_characterKeys.append(CharacterKey{pKey, character, symbol});
+    // A key types what it shows, so shift and the symbols page only have to
+    // change the labels.
+    connect(pKey, &QPushButton::clicked, this, [this, pKey]() {
+        const QString text = pKey->text();
+        if (text.size() == 1) {
+            sendKey(keyForCharacter(text.at(0).toLower()), text);
+        }
+    });
+}
+
+void WOnScreenKeyboard::updateLabels() {
+    const bool symbols = m_pSymbols && m_pSymbols->isChecked();
+    const bool shift = m_pShift && m_pShift->isChecked();
+    for (const CharacterKey& key : std::as_const(m_characterKeys)) {
+        if (symbols) {
+            key.pButton->setText(key.symbol.isNull() ? QString() : QString(key.symbol));
+            key.pButton->setEnabled(!key.symbol.isNull());
+        } else {
+            key.pButton->setText(QString(shift ? key.character.toUpper() : key.character));
+            key.pButton->setEnabled(true);
+        }
+    }
+    if (m_pShift) {
+        m_pShift->setEnabled(!symbols);
+    }
+    if (m_pSymbols) {
+        m_pSymbols->setText(symbols ? QStringLiteral("abc") : QStringLiteral("#+="));
+    }
 }
 
 QWidget* WOnScreenKeyboard::target() const {
@@ -145,9 +209,10 @@ void WOnScreenKeyboard::done() {
     // Return runs the search and moves on to the results. The search box only
     // moves on once its search has gone out, so a second Return follows when
     // the first one only ran it; Escape would move on without saving the
-    // search to its history.
+    // search to its history. A keyboard given its own target sends one
+    // Return: that target is not the search box.
     sendKey(Qt::Key_Return, QStringLiteral("\r"));
-    if (target() == pTarget && pTarget->hasFocus()) {
+    if (!m_pTarget && target() == pTarget && pTarget->hasFocus()) {
         sendKey(Qt::Key_Return, QStringLiteral("\r"));
     }
 }

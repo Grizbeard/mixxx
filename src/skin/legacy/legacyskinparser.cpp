@@ -94,6 +94,7 @@
 #include "widget/wwidget.h"
 #include "widget/wwidgetgroup.h"
 #include "widget/wwidgetstack.h"
+#include "widget/wwifisettings.h"
 
 using mixxx::skin::SkinManifest;
 
@@ -609,6 +610,8 @@ QList<QWidget*> LegacySkinParser::parseNode(const QDomElement& node) {
         result = wrapWidget(parseSearchBox(node));
     } else if (nodeName == "OnScreenKeyboard") {
         result = wrapWidget(parseOnScreenKeyboard(node));
+    } else if (nodeName == "WifiSettings") {
+        result = wrapWidget(parseWifiSettings(node));
     } else if (nodeName == "WidgetGroup") {
         result = wrapWidget(parseWidgetGroup(node));
     } else if (nodeName == "TrackWidgetGroup") {
@@ -1579,9 +1582,21 @@ QWidget* LegacySkinParser::parseSearchBox(const QDomElement& node) {
 }
 
 QWidget* LegacySkinParser::parseOnScreenKeyboard(const QDomElement& node) {
-    WOnScreenKeyboard* pKeyboard = new WOnScreenKeyboard(m_pParent);
+    // <Layout>full</Layout> adds shift and symbols; the default is the search
+    // layout.
+    const auto layout = m_pContext->selectString(node, QStringLiteral("Layout")) ==
+                    QStringLiteral("full")
+            ? WOnScreenKeyboard::Layout::Full
+            : WOnScreenKeyboard::Layout::Search;
+    WOnScreenKeyboard* pKeyboard = new WOnScreenKeyboard(m_pParent, layout);
     commonWidgetSetup(node, pKeyboard);
     return pKeyboard;
+}
+
+QWidget* LegacySkinParser::parseWifiSettings(const QDomElement& node) {
+    WWifiSettings* pWifiSettings = new WWifiSettings(m_pParent);
+    commonWidgetSetup(node, pWifiSettings);
+    return pWifiSettings;
 }
 
 QWidget* LegacySkinParser::parseCoverArt(const QDomElement& node) {
