@@ -322,6 +322,16 @@ SoundDeviceStatus SoundManager::setupDevices() {
 
     m_audioLatencyOverloadCount.set(0);
 
+    // Publish the configured sample rate before any input is configured.
+    // configureInput() below creates the vinyl control decoders, and each one
+    // reads [App],samplerate once, when it is created; the device only sets
+    // that control once it has opened, further down. Without this, the first
+    // setup after start hands every decoder the engine's 44100 Hz default, and
+    // on a 48 kHz interface timecode then reads 8% slow. Opening the device
+    // sets the control again to the rate it actually got.
+    ControlObject::set(ConfigKey(QStringLiteral("[App]"), QStringLiteral("samplerate")),
+            m_config.getSampleRate().toDouble());
+
     // load with all configured devices.
     // all found devices are removed below
     QSet<SoundDeviceId> devicesNotFound = m_config.getDevices();
